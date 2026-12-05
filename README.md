@@ -261,6 +261,9 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_exportar_servicos` 📄 | **CSV** com todos os serviços não cancelados da base: cliente, plano, status, login, MAC/`phy_addr`, OLT/PON, BNG e CPEs |
 | `hubsoft_exportar_cpes` 📄 | **CSV** do inventário de CPEs/ONUs (uma linha por CPE × serviço; CPE sem serviço = linha com serviço vazio) |
 | `hubsoft_exportar_equipamentos` 📄 | **CSV** de equipamentos (uma linha por interface: chassi/slot/PON, VLAN, roteamento) e **CSV** de POPs |
+| `hubsoft_plano_ler` 🔧 | Plano com a **composição fiscal** de cada item: documento (NFCom/NFS-e/fatura), ICMS, PIS/COFINS e bases, CBS/IBS, cClass, serviço NFS-e, FUST/FUNTTEL, com alertas |
+| `hubsoft_plano_opcoes` 🔧 | Opções válidas da tela de edição de plano (documentos fiscais, serviços NFS-e, CSTs, cClass…) como id + código + descrição |
+| `hubsoft_plano_auditar_fiscal` 🔧 | **Auditoria fiscal** de um, vários ou todos os planos ativos (8 regras: PIS/COFINS invertidos, bases sem excluir ICMS/ISS, fatura sem DF-e em 2027, item sem CBS…); grava CSV dos alertas |
 | `hubsoft_desbloqueio_confianca` ✏️ | Desbloqueio em confiança |
 | `hubsoft_enviar_fatura_email` ✏️ | Envia fatura por e-mail |
 | `hubsoft_configurar_autenticacao` ✏️ | `phy_addr`, interface (PON), login, senha e observações da autenticação |
@@ -272,6 +275,7 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_vincular_lote` ✏️⚠️ | Vincula em lote ONUs já autorizadas a partir de um CSV na pasta das exportações (`HUBSOFT_EXPORT_DIR`) (simulação, depois execução) |
 | `hubsoft_equipamento_inativar` ✏️⚠️🔧 | Inativa (soft delete) um equipamento de conexão; recusa se houver serviços ligados, salvo `forcar=true` |
 | `hubsoft_equipamento_reativar` ✏️🔧 | Reativa um equipamento inativado (restore) |
+| `hubsoft_plano_composicao_editar` ✏️🔧 | Altera campos fiscais de **um** item da composição de **um** plano (lista branca, diff, backup). **v0.14: só simula** até o formato do salvamento ser confirmado |
 
 Com 2 ou mais bases, todas as ferramentas aceitam o parâmetro `servidor` (padrão: todas).
 
@@ -372,6 +376,35 @@ base_pf;1388;FHTT0A1B2C3D;S;S
 - **Recusa** a inativação se houver serviços ligados ou se a contagem não terminar, salvo `forcar=true`.
 - **Reativar.** Um equipamento inativo costuma não aparecer na leitura prévia (404). Nesse caso o nome é conferido depois do restore e uma divergência é apontada, com a sugestão de inativar de novo.
 - O resultado traz o diff antes/depois e o comando para reverter; cada execução vai para a auditoria.
+
+## Planos e composição fiscal 🔧
+
+A API de integração (`configuracao/servico`) só traz id, descrição e valor dos planos. A parte fiscal fica nas **rotas internas** da tela *Configurações › Geral › Serviços / Planos*, no mesmo host e com o mesmo token:
+
+| Método | Rota (`/api/v1/…`) | Uso |
+|---|---|---|
+| GET | `configuracao/geral/servico/{id}` | plano completo com `servico_composicao[]` |
+| GET | `configuracao/geral/servico/{id}/edit` | plano + listas de opções |
+| PUT | `configuracao/geral/servico/{id}` | salvar (formato **ainda não confirmado**) |
+
+- **Permissão:** o usuário do MCP precisa poder abrir *Configurações › Serviços* no Hubsoft. Sem isso as rotas dão 401/403 e a resposta explica.
+- **Uma base por vez:** `servidor` é obrigatório nas quatro ferramentas (os ids de plano não valem entre bases).
+- **Auditoria** (`hubsoft_plano_auditar_fiscal`, só leitura):
+
+| Regra | Alerta | Sugestão |
+|---|---|---|
+| 1 | NFCom com PIS 3 / COFINS 0,65 | Cumulativo é PIS 0,65 / COFINS 3 |
+| 2 | Tributo ICMS com base PIS/COFINS `valor_original` | `valor_original_menos_icms` |
+| 3 | Item com ICMS/ISS e base IBS/CBS `valor_original` | `valor_original_menos_outros_impostos` (LC 214, art. 12, §2º) |
+| 4 | Documento = Fatura de Serviços (id 7, sem DF-e) | Em 2027 toda operação precisa de DF-e com CBS (LC 214, art. 60): NFS-e ou NFCom |
+| 5 | Item fora da NFCom sem `percentual_cbs` | Configurar CBS/IBS |
+| 6 | Locação/aluguel com serviço NFS-e 1.07 (com ISS) | Serviço NFS-e 990101 LOCAÇÃO (ISS 0) |
+| 7 | Soma de `representacao_percentual` ≠ 100 | Ajustar |
+| 8 | Mesmo tipo de item (internet, locação, IP fixo, instalação) com PIS/COFINS diferentes entre planos | Revisar com a contabilidade |
+
+  Sem `ids_servico`, audita todos os planos ativos e grava `auditoria_planos_<base>_<data>.csv` em `HUBSOFT_EXPORT_DIR`. Respeita o limite de requisições e para em ~50 s (limite da ponte do Cowork), devolvendo `retomar_a_partir_de`. As sugestões são pontos de revisão, não decisões tributárias.
+- **Edição** (`hubsoft_plano_composicao_editar`, escrita): um plano e um item por chamada; só os campos `pis, cofins, tipo_bc_pis, tipo_bc_cofins, tipo_bc_ibs_cbs, percentual_cbs, percentual_ibs_uf, percentual_ibs_mun, id_cst_tributacao_ibs_cbs, id_cclass_tributacao, id_tipo_documento_fiscal, id_servico_nfse, tipo_tributo, icms, id_cst_pis, id_cst_cofins, id_cclass, incluir_nfcom, descricao_nota_fiscal, representacao_percentual`. Números vão como texto com ponto (`"0,65"` vira `"0.65"`); ids são conferidos nas listas do `/edit`; a soma dos percentuais precisa continuar 100. A simulação mostra o diff e os alertas que sobram. Na execução: backup `backup_plano_<base>_<id>_<data>.json` em `HUBSOFT_EXPORT_DIR`, PUT, releitura e diff real. Muda só as **próximas** notas/faturas.
+- **Limitação da v0.14:** o corpo do PUT ainda não foi capturado na tela do Hubsoft, então `confirmar=true` é recusado e nada é enviado. Use o diff da simulação para alterar pela tela até a confirmação.
 
 ## Configuração
 

@@ -17,6 +17,8 @@ export const DIGITOS_VISIVEIS = 3;
 
 /** Campos que guardam CPF/CNPJ (cpf_cnpj, cpf, cnpj, documento…). */
 const CAMPO_DOC = /(^|_)(cpf|cnpj|cpf_cnpj|cnpj_cpf|documento|doc_cliente)(_|$)/i;
+/** Exceções: tipo de documento FISCAL (NFCom, NFS-e…) e identificadores não são CPF/CNPJ. */
+const NAO_DOC = /documento_fiscal|tipos?_documento|^id(_|$)|_id$/i;
 
 /**
  * Campos cujo texto NÃO é varrido em busca de CPF/CNPJ: identificadores, códigos de boleto/PIX
@@ -48,7 +50,7 @@ export function mascararDocumentos(v: unknown, chave = ""): unknown {
   if (v && typeof v === "object") {
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mascararDocumentos(x, k)]));
   }
-  if (CAMPO_DOC.test(chave) && v !== null && typeof v !== "boolean") return mascararDoc(v);
+  if (CAMPO_DOC.test(chave) && !NAO_DOC.test(chave) && v !== null && typeof v !== "boolean") return mascararDoc(v);
   if (typeof v === "string" && !SEM_VARREDURA.test(chave)) return mascararTexto(v);
   return v;
 }

@@ -26,6 +26,9 @@ const UMA_BASE_LEITURA = new Set([
   "hubsoft_exportar_servicos",
   "hubsoft_exportar_cpes",
   "hubsoft_exportar_equipamentos",
+  "hubsoft_plano_ler",
+  "hubsoft_plano_opcoes",
+  "hubsoft_plano_auditar_fiscal",
 ]);
 
 /** Ferramentas que alteram dados: exigem exatamente um servidor (IDs não valem entre bases). */

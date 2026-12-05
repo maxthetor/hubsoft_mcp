@@ -69,7 +69,7 @@ Quando o login exige 2FA, o próprio MCP abre uma página no navegador (a CLI pe
 
 ## Ações que alteram dados
 
-Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote` e `equipamento_inativar`/`equipamento_reativar`. Fluxo obrigatório:
+Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar` e `plano_composicao_editar`. Fluxo obrigatório:
 
 1. Passe `servidor` com **uma** base: a base onde o cliente foi encontrado.
 2. Chame **sem** `confirmar`, que é a simulação. Mostre ao usuário o estado atual, a requisição, o efeito esperado e os avisos (CPE vinculada a outro serviço, `phy_addr` fora do inventário, serviço cancelado, rollback).
@@ -81,6 +81,18 @@ Vincular ONU já autorizada sem desprovisionar: `configurar_autenticacao` (phy_a
 Vínculo em lote: o usuário coloca o CSV (`base;id_cliente_servico;sn;aprovar;desvincular_antes`) na pasta das exportações CSV (`HUBSOFT_EXPORT_DIR`). Rode `vincular_lote` primeiro com `confirmar=false`, mostre a contagem por motivo e só depois `confirmar=true`. Se vier `retomar_a_partir_da_linha`, repita com `a_partir_da_linha`. Não abra os CSV de resultado na conversa; informe o caminho.
 
 `equipamento_inativar`/`equipamento_reativar` usam rotas internas não documentadas (podem mudar): simule, confira a contagem de serviços ligados e peça ao usuário o nome exato para `confirmar_nome`. Não use `forcar=true` sem pedido explícito.
+
+## Planos e composição fiscal
+
+`plano_ler`, `plano_opcoes` e `plano_auditar_fiscal` (só leitura) e `plano_composicao_editar` (escrita) usam rotas internas não documentadas e exigem `servidor` com uma base. Se der 401/403, o usuário precisa da permissão *Configurações › Serviços* no Hubsoft.
+
+1. `plano_ler` e mostre o estado atual (tabela por item: documento, percentual, PIS/COFINS e bases, base IBS/CBS, CBS/IBS, serviço NFS-e).
+2. Proponha a mudança. Alíquota, regime (cumulativo × não cumulativo) e código de serviço são decisões do usuário/contabilidade: não decida sozinho.
+3. Para ids (serviço NFS-e, documento, CST, cClass), consulte `plano_opcoes`.
+4. `plano_composicao_editar` com `confirmar=false`; mostre o diff e os alertas que sobram; peça OK explícito.
+5. Só então `confirmar=true` (na v0.14 ainda é recusado: o formato do salvamento não foi confirmado; oriente a alteração pela tela com base no diff).
+
+`plano_auditar_fiscal` sem `ids_servico` varre todos os planos ativos e grava um CSV; se vier `retomar_a_partir_de`, repita com `a_partir_de`. Nunca edite planos de outra base sem pedido do usuário. Alterar a composição muda só as próximas notas/faturas.
 
 ## Privacidade (LGPD)
 

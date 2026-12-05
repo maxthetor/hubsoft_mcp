@@ -1,0 +1,234 @@
+// Testes de hubsoft_plano_ler/opcoes/auditar_fiscal/composicao_editar contra um Hubsoft simulado.
+// Nenhuma chamada vai à API real.
+import http from "node:http";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const API = "/api/v1/integracao";
+const ROTA = "/api/v1/configuracao/geral/servico";
+const nfse = {
+  31: { id_servico_nfse: 31, codigo: "1.07", descricao: "NOTA REF. A EQUIPAMENTOS", aliquota_iss: "2" },
+  40: { id_servico_nfse: 40, codigo: "990101", descricao: "LOCAÇÃO DE EQUIPAMENTOS", aliquota_iss: "0" },
+};
+const item = (id, extra) => ({
+  id_composicao: id, descricao: "item", descricao_nota_fiscal: "item", representacao_percentual: "50",
+  id_tipo_documento_fiscal: 36, tipo_documento_fiscal: { id_tipo_documento_fiscal: 36, display: "62 NFCom" },
+  tipo_tributo: "icms", icms: "20", id_cst_tributacao: 1, pis: "0.65", cofins: "3",
+  tipo_bc_pis: "valor_original_menos_icms", tipo_bc_cofins: "valor_original_menos_icms", id_cst_pis: 9, id_cst_cofins: 9,
+  fust: "1", funttel: "0.5", irrf: null, csll: null, id_cclass: 2, cclass: { id_cclass: 2, codigo: "0100201" },
+  id_servico_nfse: null, servico_nfse: null, id_cst_tributacao_ibs_cbs: 1, id_cclass_tributacao: 1,
+  tipo_bc_ibs_cbs: "valor_original_menos_outros_impostos", percentual_cbs: "0.9", percentual_ibs_uf: "0.1", percentual_ibs_mun: "0",
+  incluir_nfcom: true, ...extra,
+});
+const fora = (extra) => ({ id_tipo_documento_fiscal: 8, tipo_documento_fiscal: null, tipo_tributo: "outro", icms: null, incluir_nfcom: false, id_cclass: null, cclass: null, ...extra });
+
+let st, reqs, flags;
+function reset() {
+  st = new Map([
+    [101, { id_servico: 101, descricao: "FIBRA 500", valor: "100.00", ativo: true, servico_composicao: [
+      item(5914, { descricao_nota_fiscal: "INTERNET [[nome_plano]]", representacao_percentual: "60", pis: "3", cofins: "0.65", tipo_bc_pis: "valor_original", tipo_bc_cofins: "valor_original", tipo_bc_ibs_cbs: "valor_original" }),
+      item(5915, fora({ descricao_nota_fiscal: "LOCAÇÃO DE EQUIPAMENTOS", representacao_percentual: "40", pis: "1.65", cofins: "7.6", id_servico_nfse: 31, servico_nfse: nfse[31], tipo_bc_ibs_cbs: "valor_original", percentual_cbs: null, percentual_ibs_uf: null })),
+    ] }],
+    [102, { id_servico: 102, descricao: "FIBRA OK", valor: "120.00", ativo: true, servico_composicao: [
+      item(6001, { descricao_nota_fiscal: "INTERNET", representacao_percentual: "60" }),
+      item(6002, fora({ descricao_nota_fiscal: "ALUGUEL ROTEADOR", representacao_percentual: "40", id_tipo_documento_fiscal: 7, tipo_tributo: "isento" })),
+    ] }],
+    [103, { id_servico: 103, descricao: "INATIVO", ativo: false, servico_composicao: [] }],
+    [104, { id_servico: 104, descricao: "SOMA ERRADA", ativo: true, servico_composicao: [
+      item(7001, { descricao_nota_fiscal: "INTERNET", representacao_percentual: "90" }),
+    ] }],
+  ]);
+  reqs = [];
+  flags = { negar: new Set() };
+}
+reset();
+
+const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d); q.on("end", () => {
+  const send = (o, s = 200) => { r.writeHead(s, { "Content-Type": "application/json" }); r.end(JSON.stringify(o)); };
+  const p = new URL(q.url, "http://x").pathname;
+  if (p === "/oauth/token") return send({ token_type: "Bearer", access_token: "tok", expires_in: 3600 });
+  reqs.push({ m: q.method, p, body: b ? JSON.parse(b) : null });
+  if (p === `${API}/configuracao/servico`)
+    return send({ status: "success", servicos: [...st.values()].map(s => ({ id_servico: s.id_servico, descricao: s.descricao, ativo: s.ativo })) });
+  const m = p.match(/^\/api\/v1\/configuracao\/geral\/servico\/(\d+)(\/edit)?$/);
+  if (m) {
+    const id = Number(m[1]);
+    if (flags.negar.has(id)) return send({ status: "error", msg: "Acesso negado" }, 403);
+    const s = st.get(id);
+    if (!s) return send({ status: "error", msg: "não encontrado" }, 404);
+    if (q.method === "PUT") return send({ status: "error", msg: "PUT não deveria ser enviado neste teste" }, 500);
+    if (m[2]) return send({ status: "success", servico: structuredClone(s), tipos_documento_fiscal: [
+      { id_tipo_documento_fiscal: 36, codigo: "62", descricao: "NFCom" }, { id_tipo_documento_fiscal: 8, codigo: "NFSE", descricao: "NFS-e" }, { id_tipo_documento_fiscal: 7, codigo: "0", descricao: "Fatura de Serviços" }],
+      servicos_nfse: Object.values(nfse), csts_tributacao: [{ id_cst_tributacao: 1, codigo: "00", descricao: "Tributada integralmente" }],
+      plano_contas: [] });
+    return send({ status: "success", msg: "ok", servico: structuredClone(s) });
+  }
+  send({ status: "error", msg: "rota inexistente " + p }, 404);
+}); }).listen(0);
+await new Promise(r => srv.listening ? r() : srv.once("listening", r));
+const url = `http://127.0.0.1:${srv.address().port}`;
+
+const raiz = mkdtempSync(join(tmpdir(), "hs-planos-"));
+const exportDir = join(raiz, "export");
+const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("HUBSOFT_")));
+const cred = (pfx) => ({ [`${pfx}URL`]: url, [`${pfx}CLIENT_ID`]: "1", [`${pfx}CLIENT_SECRET`]: "s", [`${pfx}USERNAME`]: "u", [`${pfx}PASSWORD`]: "p" });
+async function conectar(extra = {}) {
+  const t = new StdioClientTransport({ command: "node", args: ["server/hubsoft-mcp.mjs"], stderr: "pipe", env: { ...baseEnv,
+    HUBSOFT_TOKENS: "off", HUBSOFT_2FA_DIALOGO: "off", HUBSOFT_AUDITORIA: join(raiz, "auditoria.jsonl"),
+    HUBSOFT_EXPORT_DIR: exportDir, HUBSOFT_EXPORT_ESPERA_MS: "10",
+    HUBSOFT_NOME: "base_pf", ...cred("HUBSOFT_"), HUBSOFT_2_NOME: "base_pj", ...cred("HUBSOFT_2_"), ...extra } });
+  const c = new Client({ name: "planos", version: "0" }); await c.connect(t); return c;
+}
+const call = async (c, name, args = {}) => {
+  const r = await c.callTool({ name, arguments: args });
+  const text = r.content[0].text;
+  return { err: r.isError, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
+};
+const puts = () => reqs.filter(x => x.m !== "GET");
+
+// ---------------------------------------------------------------- somente leitura
+let c = await conectar();
+let nomes = (await c.listTools()).tools.map(t => t.name);
+for (const n of ["hubsoft_plano_ler", "hubsoft_plano_opcoes", "hubsoft_plano_auditar_fiscal"]) assert.ok(nomes.includes(n), `${n} existe sem escrita`);
+assert.ok(!nomes.includes("hubsoft_plano_composicao_editar"), "edição só com HUBSOFT_PERMITIR_ESCRITA");
+
+let r = await call(c, "hubsoft_plano_ler", { id_servico: 101 });
+assert.ok(r.err && /obrigatório|servidor/.test(r.text), "ler exige uma base: " + r.text);
+
+r = await call(c, "hubsoft_plano_ler", { servidor: "base_pj", id_servico: 101 });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.plano.descricao, "FIBRA 500");
+assert.equal(r.json.composicao.length, 2);
+const i1 = r.json.composicao[0];
+assert.equal(i1.documento_fiscal, "36 = 62 NFCom"); assert.equal(i1.cclass, "0100201"); assert.equal(i1.pis, "3");
+assert.deepEqual(r.json.composicao[1].servico_nfse, { id: 31, codigo: "1.07", descricao: "NOTA REF. A EQUIPAMENTOS", aliquota_iss: "2" });
+assert.equal(r.json.soma_percentuais, 100);
+assert.ok(!r.json.composicao_bruta);
+const regras101 = r.json.alertas_fiscais.map(a => a.regra).sort();
+assert.deepEqual(regras101, [1, 2, 3, 3, 5, 6], JSON.stringify(r.json.alertas_fiscais));
+
+r = await call(c, "hubsoft_plano_ler", { servidor: "base_pj", id_servico: 101, completo: true });
+assert.equal(r.json.composicao_bruta[0].id_composicao, 5914);
+
+r = await call(c, "hubsoft_plano_ler", { servidor: "base_pj", id_servico: 999 });
+assert.ok(r.err); assert.equal(r.json.http_status, 404);
+
+flags.negar.add(101);
+r = await call(c, "hubsoft_plano_ler", { servidor: "base_pj", id_servico: 101 });
+assert.ok(r.err && /Configurações › Serviços/.test(r.json.dica), "403 explica a permissão");
+flags.negar.clear();
+
+// opções
+r = await call(c, "hubsoft_plano_opcoes", { servidor: "base_pj", id_servico: 101 });
+assert.ok(!r.err, r.text);
+assert.deepEqual(r.json.listas.servicos_nfse[1], { id: 40, codigo: "990101", descricao: "LOCAÇÃO DE EQUIPAMENTOS", aliquota: "0" });
+assert.deepEqual(r.json.listas.tipos_documento_fiscal[0], { id: 36, codigo: "62", descricao: "NFCom" });
+assert.ok(!("servico" in r.json.listas), "o plano não entra como lista");
+r = await call(c, "hubsoft_plano_opcoes", { servidor: "base_pj", id_servico: 101, listas: ["servicos_nfse", "nao_existe"] });
+assert.deepEqual(Object.keys(r.json.listas), ["servicos_nfse"]);
+assert.deepEqual(r.json.nao_encontradas, ["nao_existe"]);
+
+// auditoria de todos os planos ativos
+reqs = [];
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj" });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.planos_na_lista, 3, "inativo fica de fora");
+assert.equal(r.json.planos_auditados, 3);
+assert.ok(!reqs.some(x => x.p.endsWith("/103")), "não lê o plano inativo");
+const pr = r.json.alertas_por_regra;
+assert.equal(pr["1. PIS/COFINS invertidos na NFCom"], 1);
+assert.equal(pr["4. Fatura de Serviços sem DF-e (2027)"], 1);
+assert.equal(pr["6. Locação com serviço NFS-e 1.07"], 1);
+assert.equal(pr["7. Soma dos percentuais ≠ 100"], 1);
+assert.equal(pr["8. PIS/COFINS diferentes para o mesmo tipo de item"], 5, "locação 1.65/7.6 × 0.65/3 (2) + internet 3/0.65 × 0.65/3 (3)");
+assert.equal(pr["5. Item fora da NFCom sem CBS"], 1, "102 tem CBS; 101 não");
+assert.ok(r.json.arquivo_csv && r.json.arquivo_csv.startsWith(exportDir));
+const csvTxt = readFileSync(r.json.arquivo_csv, "utf8");
+assert.ok(csvTxt.startsWith("﻿id_servico;plano;id_composicao;item;regra;problema;sugestao"));
+assert.equal(puts().length, 0, "auditoria nunca escreve");
+assert.equal(r.json.planos_sem_alerta, 0);
+
+// auditoria de uma lista, só algumas regras, sem CSV
+const antesCsv = readdirSync(exportDir).length;
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_servico: [102, 104], regras: [7] });
+assert.equal(r.json.total_alertas, 1); assert.equal(r.json.planos[0].id_servico, 104);
+assert.deepEqual(Object.keys(r.json.alertas_por_regra), ["7. Soma dos percentuais ≠ 100"]);
+assert.equal(readdirSync(exportDir).length, antesCsv, "lista explícita não grava CSV");
+
+// sem permissão: para na primeira negação
+flags.negar = new Set([101, 102, 104]); reqs = [];
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj" });
+assert.equal(r.json.planos_auditados, 0); assert.equal(r.json.falhas.length, 1); assert.equal(r.json.falhas[0].http_status, 403);
+assert.equal(r.json.retomar_a_partir_de, 1);
+flags.negar.clear();
+await c.close();
+
+// prazo esgotado: devolve onde retomar
+c = await conectar({ HUBSOFT_PLANOS_PRAZO_MS: "0" });
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_servico: [101, 102] });
+assert.equal(r.json.interrompida, true); assert.equal(r.json.retomar_a_partir_de, 0);
+await c.close();
+
+// ---------------------------------------------------------------- edição (simulação)
+c = await conectar({ HUBSOFT_PERMITIR_ESCRITA: "true" });
+nomes = (await c.listTools()).tools.map(t => t.name);
+assert.ok(nomes.includes("hubsoft_plano_composicao_editar"));
+
+reqs = [];
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914,
+  alteracoes: { pis: "0,65", cofins: 3, tipo_bc_pis: "valor_original_menos_icms", tipo_bc_cofins: "valor_original_menos_icms", tipo_bc_ibs_cbs: "valor_original_menos_outros_impostos" } });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.modo, "simulacao"); assert.equal(r.json.nada_foi_enviado, true);
+assert.equal(r.json.item_depois.pis, "0.65"); assert.equal(r.json.item_depois.cofins, "3");
+const d = Object.fromEntries(r.json.diff.map(x => [x.campo, [x.antes, x.depois]]));
+assert.deepEqual(d.pis, ["3", "0.65"]); assert.deepEqual(d.tipo_bc_ibs_cbs, ["valor_original", "valor_original_menos_outros_impostos"]);
+assert.equal(r.json.alertas_fiscais_depois.length, 0, "item corrigido não tem mais alertas");
+assert.ok(r.json.avisos.some(a => /PRÓXIMAS/.test(a)));
+assert.equal(puts().length, 0);
+assert.equal(st.get(101).servico_composicao[0].pis, "3", "nada mudou no simulador");
+
+// campo fora da lista branca
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { valor: "1.00" } });
+assert.ok(r.err, "campo fora da lista branca é recusado");
+
+// id de serviço NFS-e inexistente × válido
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5915, alteracoes: { id_servico_nfse: 999 } });
+assert.ok(r.json.bloqueado.some(b => /id_servico_nfse=999 não existe em servicos_nfse/.test(b)), r.text);
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5915, alteracoes: { id_servico_nfse: 40 } });
+assert.ok(!r.json.bloqueado, r.text);
+assert.equal(r.json.item_depois.servico_nfse.id, 40);
+assert.ok(!r.json.alertas_fiscais_depois.some(a => a.regra === 6), "regra 6 resolvida");
+assert.ok(r.json.avisos.length >= 2);
+
+// cClass sem lista no /edit: aviso, não bloqueio
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { id_cclass: 3 } });
+assert.ok(!r.json.bloqueado); assert.ok(r.json.avisos.some(a => /id_cclass=3: lista de opções não identificada/.test(a)));
+
+// percentuais que não somam 100, item de outro plano, nada muda, fora de 0-100
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { representacao_percentual: 70 } });
+assert.ok(r.json.bloqueado.some(b => /soma .* fica 110/.test(b)), r.text);
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 6001, alteracoes: { pis: 1 } });
+assert.ok(r.err && /não pertence/.test(r.json.erro));
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { pis: "3.00" } });
+assert.ok(r.json.bloqueado.some(b => /Nada muda/.test(b)));
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { icms: 120 } });
+assert.ok(r.json.bloqueado.some(b => /fora de 0 a 100/.test(b)));
+
+// confirmar=true: formato do PUT ainda não confirmado → recusa sem enviar
+reqs = [];
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { pis: "0.65", cofins: "3" }, confirmar: true });
+assert.ok(r.err && r.json.bloqueado.some(b => /formato do salvamento \(PUT\) ainda não foi confirmado/.test(b)), r.text);
+assert.equal(puts().length, 0, "nenhum PUT enviado");
+assert.ok(!readdirSync(exportDir).some(f => f.startsWith("backup_plano_")), "sem backup quando não executa");
+
+// escrita exige uma base
+r = await call(c, "hubsoft_plano_composicao_editar", { id_servico: 101, id_composicao: 5914, alteracoes: { pis: "0.65" } });
+assert.ok(r.err && /servidor/.test(r.text), r.text);
+await c.close();
+
+srv.close();
+console.log("planos: todos os testes passaram");
