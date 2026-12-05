@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.16.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.16.1 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __defProp = Object.defineProperty;
@@ -23810,12 +23810,17 @@ function normalizarPlano(o, chave2 = "", dentroDeItem = false) {
   if (typeof o === "string" && NUMERO.test(o.trim())) return Number(o);
   return o;
 }
+function respostaCurta(b) {
+  if (!b || typeof b !== "object") return b;
+  const { status, msg, message, errors } = b;
+  return { status, msg: msg ?? message, ...errors ? { errors } : {} };
+}
 async function gravarPlano(hs, id, original, alterado, registro) {
   const backup = salvarBackup(hs, id, original);
   await vez(hs.config.baseUrl);
   const r = await hs.raw("PUT", `${ROTA_PLANO}/${id}`, { body: montarCorpoPut(alterado) });
   if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
-  const g = { sucesso: r.ok && r.body?.status !== "error", http_status: r.status, resposta: r.body, backup, ...r.status === 429 ? { retry_after: r.retryAfter } : {} };
+  const g = { sucesso: r.ok && r.body?.status !== "error", http_status: r.status, resposta: respostaCurta(r.body), backup, ...r.status === 429 ? { retry_after: r.retryAfter } : {} };
   if (g.sucesso) {
     const relido = await lerEdit(hs, id);
     if (!relido.servico) {
@@ -23835,7 +23840,7 @@ async function gravarPlano(hs, id, original, alterado, registro) {
       g.relido = relido.servico;
     }
   }
-  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: r.body, backup, diff: g.diff_real, divergencias: g.divergencias });
+  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: respostaCurta(r.body), backup, diff: g.diff_real, divergencias: g.divergencias });
   return g;
 }
 var resultadoGravacao = (g) => ({
@@ -24524,7 +24529,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.16.0";
+var VERSION = "0.16.1";
 
 // src/multi.ts
 function diagnosticoVariaveis() {

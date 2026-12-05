@@ -800,13 +800,20 @@ export interface Gravacao {
   retry_after?: number;
 }
 
+/** O PUT devolve o plano inteiro: guarda só status, mensagem e erros. */
+export function respostaCurta(b: any) {
+  if (!b || typeof b !== "object") return b;
+  const { status, msg, message, errors } = b;
+  return { status, msg: msg ?? message, ...(errors ? { errors } : {}) };
+}
+
 /** Backup → PUT (uma vez, sem repetir) → releitura → confere que só mudou o pedido. */
 export async function gravarPlano(hs: HubsoftClient, id: number, original: any, alterado: any, registro: Record<string, unknown>): Promise<Gravacao> {
   const backup = salvarBackup(hs, id, original);
   await vez(hs.config.baseUrl);
   const r = await hs.raw("PUT", `${ROTA_PLANO}/${id}`, { body: montarCorpoPut(alterado) });
   if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
-  const g: Gravacao = { sucesso: r.ok && r.body?.status !== "error", http_status: r.status, resposta: r.body, backup, ...(r.status === 429 ? { retry_after: r.retryAfter } : {}) };
+  const g: Gravacao = { sucesso: r.ok && r.body?.status !== "error", http_status: r.status, resposta: respostaCurta(r.body), backup, ...(r.status === 429 ? { retry_after: r.retryAfter } : {}) };
   if (g.sucesso) {
     const relido = await lerEdit(hs, id);
     if (!relido.servico) {
@@ -826,7 +833,7 @@ export async function gravarPlano(hs: HubsoftClient, id: number, original: any, 
       g.relido = relido.servico;
     }
   }
-  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: r.body, backup, diff: g.diff_real, divergencias: g.divergencias });
+  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: respostaCurta(r.body), backup, diff: g.diff_real, divergencias: g.divergencias });
   return g;
 }
 

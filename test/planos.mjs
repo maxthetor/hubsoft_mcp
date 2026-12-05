@@ -281,6 +281,7 @@ assert.equal(itPut.id_servico_nfse, 40); assert.equal(itPut.servico_nfse.codigo,
 assert.ok(reqs.some(x => x.m === "GET" && x.p === "/api/v1/configuracao/geral/servico/101/edit"), "lê pelo /edit, como a tela");
 assert.ok(!r.json.divergencias, "sem divergência (data_atualizacao e ordem ignoradas)");
 assert.ok(r.json.backup && bak().length === 1);
+assert.deepEqual(r.json.resultado.resposta, { status: "success", msg: "Servico atualizado com sucesso" }, "resposta curta, sem o plano inteiro");
 const salvo = JSON.parse(readFileSync(r.json.backup, "utf8"));
 assert.equal(salvo.servico_composicao.find(x => x.id_composicao === 5915).id_servico_nfse, 31, "backup é o estado anterior");
 assert.ok(r.json.diff.some(d => d.campo === "id_servico_nfse" && d.antes === 31 && d.depois === 40));
