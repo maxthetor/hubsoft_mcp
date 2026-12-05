@@ -29,6 +29,9 @@ const UMA_BASE_LEITURA = new Set([
   "hubsoft_plano_ler",
   "hubsoft_plano_opcoes",
   "hubsoft_plano_auditar_fiscal",
+  "hubsoft_notas_listar",
+  "hubsoft_notas_cliente",
+  "hubsoft_consulta_tela",
 ]);
 
 /** Ferramentas que alteram dados: exigem exatamente um servidor (IDs não valem entre bases). */

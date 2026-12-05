@@ -13,6 +13,7 @@ import { registerExportacao } from "./tools/exportacao.js";
 import { registerLote } from "./tools/lote.js";
 import { registerEquipamento } from "./tools/equipamento.js";
 import { registerPlanos } from "./tools/planos.js";
+import { registerNotas } from "./tools/notas.js";
 
 /** Definição de uma ferramenta, compartilhada entre o servidor MCP e a CLI. */
 export interface ToolDef {
@@ -54,6 +55,7 @@ export function collectTools(hs: HubsoftClient): ToolDef[] {
   registerExportacao(collector, hs); // só GET; grava CSV local
   registerLote(collector, hs); // escrita: só com permissão
   registerEquipamento(collector, hs); // escrita (rotas internas): só com permissão
+  registerNotas(collector, hs); // leitura: API oficial; emissão: rotas internas, só com permissão
   registerPlanos(collector, hs); // leitura/auditoria fiscal sempre; edição só com permissão (rotas internas)
   return defs;
 }

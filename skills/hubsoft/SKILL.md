@@ -69,7 +69,7 @@ Quando o login exige 2FA, o próprio MCP abre uma página no navegador (a CLI pe
 
 ## Ações que alteram dados
 
-Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar` e `plano_composicao_editar`. Fluxo obrigatório:
+Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar`, `plano_composicao_editar` e `nota_emitir`. Fluxo obrigatório:
 
 1. Passe `servidor` com **uma** base: a base onde o cliente foi encontrado.
 2. Chame **sem** `confirmar`, que é a simulação. Mostre ao usuário o estado atual, a requisição, o efeito esperado e os avisos (CPE vinculada a outro serviço, `phy_addr` fora do inventário, serviço cancelado, rollback).
@@ -81,6 +81,12 @@ Vincular ONU já autorizada sem desprovisionar: `configurar_autenticacao` (phy_a
 Vínculo em lote: o usuário coloca o CSV (`base;id_cliente_servico;sn;aprovar;desvincular_antes`) na pasta das exportações CSV (`HUBSOFT_EXPORT_DIR`). Rode `vincular_lote` primeiro com `confirmar=false`, mostre a contagem por motivo e só depois `confirmar=true`. Se vier `retomar_a_partir_da_linha`, repita com `a_partir_da_linha`. Não abra os CSV de resultado na conversa; informe o caminho.
 
 `equipamento_inativar`/`equipamento_reativar` usam rotas internas não documentadas (podem mudar): simule, confira a contagem de serviços ligados e peça ao usuário o nome exato para `confirmar_nome`. Não use `forcar=true` sem pedido explícito.
+
+## Notas fiscais
+
+Listar e conferir: `notas_listar` (por modelo, período, empresa e status) e `notas_cliente` (API oficial). Dados que a API oficial não tem: `consulta_tela` (só GET, rotas internas de nota fiscal).
+
+Emitir: `nota_emitir` (rotas da tela, irreversível). Sempre `confirmar=false` primeiro; mostre ao usuário modelo, empresa, cliente, serviço, cobranças e valor total; só com OK explícito repita com `confirmar=true` e `confirmar_valor_total` igual ao total. Por padrão só entram cobranças **quitadas** (como na tela). Nunca emita em lote para vários clientes, nunca repita uma emissão sem antes conferir com `notas_listar`/`notas_cliente`, e não aumente `max_cobrancas` sem pedido.
 
 ## Planos e composição fiscal
 

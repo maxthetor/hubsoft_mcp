@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.14.1 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.15.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __defProp = Object.defineProperty;
@@ -861,8 +861,8 @@ function slugify(input2) {
 }
 var captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace : (..._args) => {
 };
-function isObject(data) {
-  return typeof data === "object" && data !== null && !Array.isArray(data);
+function isObject(data2) {
+  return typeof data2 === "object" && data2 !== null && !Array.isArray(data2);
 }
 var allowsEval = /* @__PURE__ */ cached(() => {
   if (globalConfig.jitless) {
@@ -906,24 +906,24 @@ function shallowClone(o) {
     return new Set(o);
   return o;
 }
-function numKeys(data) {
+function numKeys(data2) {
   let keyCount = 0;
-  for (const key in data) {
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
+  for (const key in data2) {
+    if (Object.prototype.hasOwnProperty.call(data2, key)) {
       keyCount++;
     }
   }
   return keyCount;
 }
-var getParsedType = (data) => {
-  const t = typeof data;
+var getParsedType = (data2) => {
+  const t = typeof data2;
   switch (t) {
     case "undefined":
       return "undefined";
     case "string":
       return "string";
     case "number":
-      return Number.isNaN(data) ? "nan" : "number";
+      return Number.isNaN(data2) ? "nan" : "number";
     case "boolean":
       return "boolean";
     case "function":
@@ -933,25 +933,25 @@ var getParsedType = (data) => {
     case "symbol":
       return "symbol";
     case "object":
-      if (Array.isArray(data)) {
+      if (Array.isArray(data2)) {
         return "array";
       }
-      if (data === null) {
+      if (data2 === null) {
         return "null";
       }
-      if (data.then && typeof data.then === "function" && data.catch && typeof data.catch === "function") {
+      if (data2.then && typeof data2.then === "function" && data2.catch && typeof data2.catch === "function") {
         return "promise";
       }
-      if (typeof Map !== "undefined" && data instanceof Map) {
+      if (typeof Map !== "undefined" && data2 instanceof Map) {
         return "map";
       }
-      if (typeof Set !== "undefined" && data instanceof Set) {
+      if (typeof Set !== "undefined" && data2 instanceof Set) {
         return "set";
       }
-      if (typeof Date !== "undefined" && data instanceof Date) {
+      if (typeof Date !== "undefined" && data2 instanceof Date) {
         return "date";
       }
-      if (typeof File !== "undefined" && data instanceof File) {
+      if (typeof File !== "undefined" && data2 instanceof File) {
         return "file";
       }
       return "object";
@@ -1255,20 +1255,20 @@ function getLengthableOrigin(input2) {
     return "string";
   return "unknown";
 }
-function parsedType(data) {
-  const t = typeof data;
+function parsedType(data2) {
+  const t = typeof data2;
   switch (t) {
     case "number": {
-      return Number.isNaN(data) ? "nan" : "number";
+      return Number.isNaN(data2) ? "nan" : "number";
     }
     case "object": {
-      if (data === null) {
+      if (data2 === null) {
         return "null";
       }
-      if (Array.isArray(data)) {
+      if (Array.isArray(data2)) {
         return "array";
       }
-      const obj = data;
+      const obj = data2;
       if (obj && Object.getPrototypeOf(obj) !== Object.prototype && "constructor" in obj && obj.constructor) {
         return obj.constructor.name;
       }
@@ -3020,15 +3020,15 @@ var $ZodCIDRv6 = /* @__PURE__ */ $constructor("$ZodCIDRv6", (inst, def) => {
     }
   };
 });
-function isValidBase64(data) {
-  if (data === "")
+function isValidBase64(data2) {
+  if (data2 === "")
     return true;
-  if (/\s/.test(data))
+  if (/\s/.test(data2))
     return false;
-  if (data.length % 4 !== 0)
+  if (data2.length % 4 !== 0)
     return false;
   try {
-    atob(data);
+    atob(data2);
     return true;
   } catch {
     return false;
@@ -3051,10 +3051,10 @@ var $ZodBase64 = /* @__PURE__ */ $constructor("$ZodBase64", (inst, def) => {
   };
 });
 var base64urlCharset = /^[A-Za-z0-9_-]*$/;
-function isValidBase64URL(data) {
-  if (!base64urlCharset.test(data))
+function isValidBase64URL(data2) {
+  if (!base64urlCharset.test(data2))
     return false;
-  const base643 = data.replace(/[-_]/g, (c) => c === "-" ? "+" : "/");
+  const base643 = data2.replace(/[-_]/g, (c) => c === "-" ? "+" : "/");
   const padded = base643.padEnd(Math.ceil(base643.length / 4) * 4, "=");
   return isValidBase64(padded);
 }
@@ -13025,22 +13025,22 @@ function installCompiledUserMethods(target, source, parser) {
   const sourceAny = source;
   if (typeof sourceAny.safeParse === "function") {
     const originalSafeParse = sourceAny.safeParse;
-    targetAny.safeParse = (data, params) => {
-      const out2 = parser(data);
+    targetAny.safeParse = (data2, params) => {
+      const out2 = parser(data2);
       if (out2 !== INVALID) {
         return { success: true, data: out2 };
       }
-      return originalSafeParse(data, params);
+      return originalSafeParse(data2, params);
     };
   }
   if (typeof sourceAny.parse === "function") {
     const originalParse = sourceAny.parse;
-    targetAny.parse = (data, params) => {
-      const out2 = parser(data);
+    targetAny.parse = (data2, params) => {
+      const out2 = parser(data2);
       if (out2 !== INVALID) {
         return out2;
       }
-      return originalParse(data, params);
+      return originalParse(data2, params);
     };
   }
 }
@@ -15573,12 +15573,12 @@ function _stringbool(Classes, _params) {
     in: stringSchema,
     out: booleanSchema,
     transform: ((input2, payload) => {
-      let data = input2;
+      let data2 = input2;
       if (params.case !== "sensitive")
-        data = data.toLowerCase();
-      if (truthySet.has(data)) {
+        data2 = data2.toLowerCase();
+      if (truthySet.has(data2)) {
         return true;
-      } else if (falsySet.has(data)) {
+      } else if (falsySet.has(data2)) {
         return false;
       } else {
         payload.issues.push({
@@ -17381,17 +17381,17 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   set "~standard"(value) {
     util_exports.own(this, "~standard", value);
   },
-  parse: function _parse2(data, params) {
-    return parse2(this, data, params, { callee: _parse2 });
+  parse: function _parse2(data2, params) {
+    return parse2(this, data2, params, { callee: _parse2 });
   },
-  parseAsync: async function _parseAsync2(data, params) {
-    return await parseAsync2(this, data, params, { callee: _parseAsync2 });
+  parseAsync: async function _parseAsync2(data2, params) {
+    return await parseAsync2(this, data2, params, { callee: _parseAsync2 });
   },
-  safeParse(data, params) {
-    return safeParse2(this, data, params);
+  safeParse(data2, params) {
+    return safeParse2(this, data2, params);
   },
-  async safeParseAsync(data, params) {
-    return safeParseAsync2(this, data, params);
+  async safeParseAsync(data2, params) {
+    return safeParseAsync2(this, data2, params);
   },
   // `spa` is an alias: same function object as `safeParseAsync`, as before.
   get spa() {
@@ -17400,35 +17400,35 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   set spa(value) {
     util_exports.own(this, "spa", value);
   },
-  validate(data, params) {
-    return validate(this, data, params);
+  validate(data2, params) {
+    return validate(this, data2, params);
   },
-  validateAsync(data, params) {
-    return validateAsync(this, data, params);
+  validateAsync(data2, params) {
+    return validateAsync(this, data2, params);
   },
-  encode: function _encode2(data, params) {
-    return encode2(this, data, params, { callee: _encode2 });
+  encode: function _encode2(data2, params) {
+    return encode2(this, data2, params, { callee: _encode2 });
   },
-  decode: function _decode2(data, params) {
-    return decode2(this, data, params, { callee: _decode2 });
+  decode: function _decode2(data2, params) {
+    return decode2(this, data2, params, { callee: _decode2 });
   },
-  encodeAsync: async function _encodeAsync2(data, params) {
-    return await encodeAsync2(this, data, params, { callee: _encodeAsync2 });
+  encodeAsync: async function _encodeAsync2(data2, params) {
+    return await encodeAsync2(this, data2, params, { callee: _encodeAsync2 });
   },
-  decodeAsync: async function _decodeAsync2(data, params) {
-    return await decodeAsync2(this, data, params, { callee: _decodeAsync2 });
+  decodeAsync: async function _decodeAsync2(data2, params) {
+    return await decodeAsync2(this, data2, params, { callee: _decodeAsync2 });
   },
-  safeEncode(data, params) {
-    return safeEncode2(this, data, params);
+  safeEncode(data2, params) {
+    return safeEncode2(this, data2, params);
   },
-  safeDecode(data, params) {
-    return safeDecode2(this, data, params);
+  safeDecode(data2, params) {
+    return safeDecode2(this, data2, params);
   },
-  async safeEncodeAsync(data, params) {
-    return safeEncodeAsync2(this, data, params);
+  async safeEncodeAsync(data2, params) {
+    return safeEncodeAsync2(this, data2, params);
   },
-  async safeDecodeAsync(data, params) {
-    return safeDecodeAsync2(this, data, params);
+  async safeDecodeAsync(data2, params) {
+    return safeDecodeAsync2(this, data2, params);
   },
   toJSONSchema(params) {
     return createToJSONSchemaMethod(this, {})(params);
@@ -18686,7 +18686,7 @@ function _instanceof(cls, params = {}) {
   const inst = new ZodInstanceOf({
     type: "custom",
     check: "custom",
-    fn: (data) => data instanceof cls,
+    fn: (data2) => data2 instanceof cls,
     abort: true,
     ...util_exports.normalizeParams(params)
   });
@@ -20707,8 +20707,8 @@ function semSenhas(v) {
   }
   return v;
 }
-function ok(data, maxChars) {
-  let text = JSON.stringify(redact(data));
+function ok(data2, maxChars) {
+  let text = JSON.stringify(redact(data2));
   if (text.length > maxChars) {
     text = text.slice(0, maxChars) + `
 
@@ -20754,22 +20754,22 @@ function hojeBR(now = /* @__PURE__ */ new Date()) {
 function diasEntre(a, b) {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 }
-function isVencida(f, hoje = hojeBR()) {
+function isVencida(f, hoje2 = hojeBR()) {
   if (f?.quitado === true || f?.data_pagamento) return false;
   if (/vencid/i.test(String(f?.status ?? ""))) return true;
   const d = isoDate(f?.data_vencimento);
-  return !!d && d < hoje;
+  return !!d && d < hoje2;
 }
-function resumirFatura(f, hoje = hojeBR()) {
+function resumirFatura(f, hoje2 = hojeBR()) {
   const venc = isoDate(f?.data_vencimento);
-  const vencida = isVencida(f, hoje);
+  const vencida = isVencida(f, hoje2);
   const itens = Array.isArray(f?.detalhamento) ? f.detalhamento.map((d) => String(d?.descricao ?? "").split(" - ")[0]).filter(Boolean) : [];
   return {
     id_fatura: f?.id_fatura,
     status: f?.status,
     valor: Number(f?.valor ?? 0),
     data_vencimento: venc,
-    ...vencida && venc ? { dias_atraso: diasEntre(venc, hoje) } : {},
+    ...vencida && venc ? { dias_atraso: diasEntre(venc, hoje2) } : {},
     vencida,
     tipo_cobranca: f?.tipo_cobranca,
     linha_digitavel: f?.linha_digitavel ?? void 0,
@@ -20780,13 +20780,13 @@ function resumirFatura(f, hoje = hojeBR()) {
   };
 }
 var soma = (l) => Number(l.reduce((s, x) => s + x.valor, 0).toFixed(2));
-function resumoFinanceiro(faturas, hoje = hojeBR()) {
-  const todas = faturas.map((f) => resumirFatura(f, hoje)).sort((a, b) => (a.data_vencimento ?? "").localeCompare(b.data_vencimento ?? ""));
+function resumoFinanceiro(faturas, hoje2 = hojeBR()) {
+  const todas = faturas.map((f) => resumirFatura(f, hoje2)).sort((a, b) => (a.data_vencimento ?? "").localeCompare(b.data_vencimento ?? ""));
   const vencidas = todas.filter((f) => f.vencida);
   const aVencer = todas.filter((f) => !f.vencida);
   const [proxima, ...futuras] = aVencer;
   return {
-    hoje,
+    hoje: hoje2,
     em_aberto: { quantidade: todas.length, valor_total: soma(todas) },
     vencidas: { quantidade: vencidas.length, valor_total: soma(vencidas), faturas: vencidas },
     proxima_a_vencer: proxima ?? null,
@@ -20896,9 +20896,9 @@ var STATUS_BLOQUEIO = [
 ];
 var PAGE = 100;
 var MAX_PAGES = 50;
-function dias(desde, hoje) {
+function dias(desde, hoje2) {
   if (!desde) return void 0;
-  return Math.round((Date.parse(`${hoje}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 864e5);
+  return Math.round((Date.parse(`${hoje2}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 864e5);
 }
 function registerStatus(server, hs) {
   const max = hs.config.maxResponseChars;
@@ -20915,7 +20915,7 @@ function registerStatus(server, hs) {
     },
     async ({ status, incluir_faturas_vencidas }) => run(max, async () => {
       const alvos = status?.length ? status : STATUS_BLOQUEIO;
-      const hoje = hojeBR();
+      const hoje2 = hojeBR();
       const itens = [];
       const vistos = /* @__PURE__ */ new Set();
       for (const st of alvos) {
@@ -20943,7 +20943,7 @@ function registerStatus(server, hs) {
                 onu: s.phy_addr ?? void 0,
                 tecnologia: s.tecnologia ?? void 0,
                 data_ultima_suspensao: suspenso ?? void 0,
-                dias_suspenso: dias(suspenso, hoje)
+                dias_suspenso: dias(suspenso, hoje2)
               });
             }
           }
@@ -20960,7 +20960,7 @@ function registerStatus(server, hs) {
               apenas_pendente: "sim",
               limit: 60
             });
-            const fin = resumoFinanceiro(f?.faturas ?? [], hoje);
+            const fin = resumoFinanceiro(f?.faturas ?? [], hoje2);
             it.debito_vencido = {
               faturas: fin.vencidas.quantidade,
               valor: fin.vencidas.valor_total,
@@ -20975,7 +20975,7 @@ function registerStatus(server, hs) {
       for (const it of itens) porStatus[it.status_prefixo] = (porStatus[it.status_prefixo] ?? 0) + 1;
       itens.sort((a, b) => (b.dias_suspenso ?? -1) - (a.dias_suspenso ?? -1));
       return {
-        hoje,
+        hoje: hoje2,
         total: itens.length,
         por_status: porStatus,
         ...incluir_faturas_vencidas ? {
@@ -21016,17 +21016,17 @@ function fatiasPorMes(de, ate) {
   }
   return out2;
 }
-function chave(data, por) {
-  if (por === "dia") return data;
-  if (por === "mes") return data.slice(0, 7);
-  if (por === "ano") return data.slice(0, 4);
+function chave(data2, por) {
+  if (por === "dia") return data2;
+  if (por === "mes") return data2.slice(0, 7);
+  if (por === "ano") return data2.slice(0, 4);
   return "total";
 }
 var r2 = (n) => Math.round(n * 100) / 100;
 function novo() {
   return { faturas: 0, total_faturado: 0, pagas: 0, total_pago: 0, em_aberto: 0, valor_em_aberto: 0, vencidas_em_aberto: 0, valor_vencido: 0 };
 }
-function somar(a, f, hoje) {
+function somar(a, f, hoje2) {
   const valor = Number(f.valor ?? 0);
   a.faturas++;
   a.total_faturado += valor;
@@ -21037,14 +21037,14 @@ function somar(a, f, hoje) {
     a.em_aberto++;
     a.valor_em_aberto += valor;
     const venc = isoDate(f.data_vencimento);
-    if (venc && venc < hoje) {
+    if (venc && venc < hoje2) {
       a.vencidas_em_aberto++;
       a.valor_vencido += valor;
     }
   }
 }
-function formatar(a, data) {
-  if (data === "pagamento") {
+function formatar(a, data2) {
+  if (data2 === "pagamento") {
     return { faturas: a.faturas, total_pago: r2(a.total_pago), total_faturado: r2(a.total_faturado) };
   }
   return {
@@ -21074,16 +21074,16 @@ function registerResumo(server, hs) {
       },
       annotations: { readOnlyHint: true, openWorldHint: true }
     },
-    async ({ de, ate, data, agrupar_por }) => run(max, async () => {
+    async ({ de, ate, data: data2, agrupar_por }) => run(max, async () => {
       const ini = isoDate(de);
       const fim = isoDate(ate);
       if (!ini || !fim) throw new Error("Use datas no formato aaaa-mm-dd (ou dd/mm/aaaa).");
       if (fim < ini) throw new Error("A data final \xE9 anterior \xE0 inicial.");
-      const tipo = data ?? "pagamento";
+      const tipo = data2 ?? "pagamento";
       const por = agrupar_por ?? "mes";
       const campo = tipo === "pagamento" ? "data_pagamento" : "data_vencimento";
       const query = consulta(campo);
-      const hoje = hojeBR();
+      const hoje2 = hojeBR();
       const pagina = async (de2, ate2, page) => {
         const r = await hs.post(graphqlPath2, { query, variables: { de: de2, ate: ate2, page } });
         if (r?.errors?.length) throw new Error(`GraphQL: ${r.errors.map((e) => e.message).join("; ")}`);
@@ -21115,8 +21115,8 @@ function registerResumo(server, hs) {
         if (!d) return true;
         const k = chave(d, por);
         if (!grupos.has(k)) grupos.set(k, novo());
-        somar(grupos.get(k), f, hoje);
-        somar(geral, f, hoje);
+        somar(grupos.get(k), f, hoje2);
+        somar(geral, f, hoje2);
         return true;
       };
       for (const [deF, ateF] of fatiasPorMes(ini, fim)) {
@@ -21382,8 +21382,8 @@ function auditar(hs, registro) {
     registro.aviso_auditoria = `Falha ao gravar auditoria em ${arq}: ${e.message}`;
   }
 }
-function responder(hs, data, erro = false) {
-  const r = ok(data, hs.config.maxResponseChars);
+function responder(hs, data2, erro = false) {
+  const r = ok(data2, hs.config.maxResponseChars);
   return erro ? { ...r, isError: true } : r;
 }
 async function lerEstado(hs, alvo) {
@@ -23500,7 +23500,7 @@ function salvarBackup(hs, id, plano) {
   return arquivo;
 }
 function registerPlanos(server, hs) {
-  const READ2 = { readOnlyHint: true, openWorldHint: true };
+  const READ3 = { readOnlyHint: true, openWorldHint: true };
   const idServico = external_exports.number().int().positive().describe("id_servico do plano (o mesmo de configuracao/servico).");
   server.registerTool(
     "hubsoft_plano_ler",
@@ -23511,7 +23511,7 @@ function registerPlanos(server, hs) {
         id_servico: idServico,
         completo: external_exports.boolean().optional().describe("Devolve tamb\xE9m o JSON bruto de cada item de servico_composicao.")
       },
-      annotations: READ2
+      annotations: READ3
     },
     async ({ id_servico, completo }) => {
       try {
@@ -23541,7 +23541,7 @@ function registerPlanos(server, hs) {
         id_servico: idServico,
         listas: external_exports.array(external_exports.string()).optional().describe(`Nomes das listas, ex.: ${LISTAS_OPCOES.slice(0, 3).join(", ")}.`)
       },
-      annotations: READ2
+      annotations: READ3
     },
     async ({ id_servico, listas }) => {
       try {
@@ -23576,7 +23576,7 @@ function registerPlanos(server, hs) {
         regras: external_exports.array(external_exports.number().int().min(1).max(8)).optional().describe("S\xF3 estas regras (1 a 8). Padr\xE3o: todas."),
         detalhar: external_exports.boolean().optional().describe("Lista cada alerta na resposta. Padr\xE3o: s\xF3 com at\xE9 5 planos; acima disso, contagem por plano e detalhes no CSV.")
       },
-      annotations: READ2
+      annotations: READ3
     },
     async ({ ids_servico, a_partir_de, regras, detalhar }) => {
       try {
@@ -23780,6 +23780,410 @@ function resumoBruto(item) {
   return Object.fromEntries(Object.keys(ALTERACOES.shape).map((k) => [k, item[k] ?? null]));
 }
 
+// src/tools/notas.ts
+var INTERNO = "/api/v1";
+var MODELOS = {
+  nfcom: { nome: "NFCom (62)", opcoes: "nota_fiscal/nfcom/create", carregar: "nota_fiscal/nfcom/carregar", emitir: "nota_fiscal/nfcom", enviaSelecionadas: true, oficial: "nota_fiscal/nfcom", chave: "nfcoms", id: "id_nfcom" },
+  nfse: { nome: "NFS-e", opcoes: "nota_fiscal/nfse/create", carregar: "nota_fiscal/nfse/carregar", emitir: "nota_fiscal/nfse", enviaSelecionadas: false, oficial: "nota_fiscal/nfse", chave: "nfses", id: "id_nfse" },
+  telecom: { nome: "Telecom (21/22)", opcoes: "nota_fiscal/telecom/create", carregar: "nota_fiscal/telecom/carregar", emitir: "nota_fiscal/telecom", enviaSelecionadas: false, oficial: "nota_fiscal/telecom", chave: "notas_fiscais", id: "id_nota_fiscal" },
+  nfe: { nome: "NF-e (55)", opcoes: "nota_fiscal/nfe/create/massivo", carregar: "nota_fiscal/nfe/carregar_massivo", emitir: "nota_fiscal/nfe/massivo", enviaSelecionadas: false, oficial: "nota_fiscal/nfe", chave: "nfes", id: "id_nfe" }
+};
+var modelo = external_exports.enum(["nfcom", "nfse", "telecom", "nfe"]).describe("nfcom = NFCom 62; nfse = NFS-e; telecom = modelos 21/22; nfe = NF-e 55.");
+var data = external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD");
+var READ2 = { readOnlyHint: true, openWorldHint: true };
+var PREFIXOS_TELA = ["nota_fiscal/", "cliente/nota_fiscal/", "configuracao/geral/servico", "configuracao/fiscal/", "configuracao/geral/empresa/log_emissao_auto_nota_fiscal"];
+var dia = 864e5;
+var somarDias = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * dia).toISOString().slice(0, 10);
+var hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+var iso12 = (d) => `${d}T15:00:00.000Z`;
+var dinheiro = (n) => (Math.round(Number(n ?? 0) * 100) / 100).toFixed(2);
+async function empresas(hs) {
+  const r = await hs.get(`${API}/configuracao/empresa`);
+  return Array.isArray(r?.empresas) ? r.empresas : [];
+}
+function escolherEmpresas(lista, empresa) {
+  if (empresa === void 0 || empresa === "") return lista;
+  const e = String(empresa).trim().toUpperCase();
+  return lista.filter((x) => String(x.id_empresa) === e || String(x.nome_razaosocial ?? "").toUpperCase().includes(e) || String(x.cnpj ?? "").replace(/\D/g, "") === e.replace(/\D/g, ""));
+}
+function resumoNota(n, m) {
+  const tomador = n.tomador ?? n.destinatario ?? n.nfe_destinatario ?? n.cliente;
+  return {
+    id: n[MODELOS[m].id] ?? n.id ?? null,
+    numero: n.numero_nf ?? n.numero ?? n.numero_nota ?? null,
+    serie: n.serie ?? n.serie_nota ?? null,
+    modelo: n.modelo ?? (m === "nfse" ? "nfse" : null),
+    status: n.status ?? (n.situacao === "N" ? "normal" : n.situacao === "S" ? "cancelada" : n.situacao) ?? null,
+    status_mensagem: n.status_mensagem ?? null,
+    valor: n.valor_nota ?? n.valor ?? null,
+    data_emissao: n.data_emissao ?? n.data_emissao_br ?? null,
+    data_cancelamento: n.data_cancelamento ?? null,
+    chave: n.chave ?? n.codigo_autenticacao ?? n.codigo_verificacao ?? null,
+    tomador: tomador ? tomador.nome_razaosocial ?? tomador.display ?? null : null,
+    codigo_cliente: tomador?.codigo ?? tomador?.codigo_cliente ?? null,
+    link: n.link_pdf ?? n.link ?? n.link_publico ?? null,
+    id_externo: n.id_externo ?? n.id_externo2 ?? null
+  };
+}
+async function interno(hs, method, rota, body) {
+  await vez(hs.config.baseUrl);
+  const r = await hs.raw(method, `${INTERNO}/${rota}`, body === void 0 ? {} : { body });
+  if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
+  return r;
+}
+async function clienteDoServico(hs, idServico) {
+  const r = await hs.get(`${API}/cliente`, { busca: "id_cliente_servico", termo_busca: idServico });
+  const c = (r?.clientes ?? [])[0];
+  if (!c) return void 0;
+  const s = (c.servicos ?? []).find((x) => Number(x.id_cliente_servico) === idServico);
+  return { cliente: c, servico: s };
+}
+function clienteFiltro(c) {
+  return {
+    id_cliente: c.id_cliente,
+    codigo_cliente: c.codigo_cliente,
+    nome_razaosocial: c.nome_razaosocial,
+    display: `(${c.codigo_cliente}) ${c.nome_razaosocial}`
+  };
+}
+function montarFiltros(p, cliente, empresa, tipoDoc) {
+  const f = {
+    data_inicio: iso12(p.data_inicio),
+    data_fim: iso12(p.data_fim),
+    unidade_negocio: [],
+    caixa_financeiro: [],
+    forma_cobranca: [],
+    grupo_cliente: [],
+    grupo_cliente_servico: [],
+    tipo_servico: [],
+    servico_status: [],
+    tipo_pessoa: "todos",
+    status_cobranca: p.status_cobranca ?? "quitado",
+    status_detalhado_cobranca: [],
+    meio_pagamento: [],
+    letras_inicial_cliente: [],
+    cliente,
+    tipo_data: p.tipo_data ?? "data_vencimento",
+    incluir_encargos: p.incluir_encargos ?? true,
+    base_valor_nota: p.base_valor_nota ?? "valor_pago",
+    tipo_resultado: "detalhado"
+  };
+  if (empresa) f.empresa = empresa;
+  if (p.modelo === "nfcom") {
+    if (tipoDoc) f.tipo_documento_fiscal = tipoDoc;
+    f.chave_acesso_nfcom_original = null;
+    f.nfcom_substituicao = null;
+  }
+  if (p.modelo === "telecom") f.data_emissao = iso12(p.data_emissao ?? hoje());
+  return f;
+}
+var idServicoDoRegistro = (r) => Number(r?.cliente_servico?.id_cliente_servico ?? r?.id_cliente_servico ?? NaN);
+var idClienteDoRegistro = (r) => {
+  const cs = r?.cliente_servico;
+  const id = cs?.id_cliente ?? cs?.cliente?.id_cliente ?? r?.id_cliente;
+  return id === void 0 || id === null ? void 0 : Number(id);
+};
+var displayDoRegistro = (r) => String(r?.cliente_servico?.cliente?.display ?? r?.cliente?.display ?? "");
+function selecionar(registros, cliente, idServico, idsCobranca) {
+  const sel = [];
+  const ign = [];
+  const estranhos = /* @__PURE__ */ new Set();
+  let outros = 0;
+  const filtroIds = idsCobranca?.length ? new Set(idsCobranca.map(Number)) : void 0;
+  for (const r of registros ?? []) {
+    const idc = idClienteDoRegistro(r);
+    const disp = displayDoRegistro(r);
+    const doCliente = idc !== void 0 ? idc === Number(cliente.id_cliente) : disp.startsWith(`(${cliente.codigo_cliente})`);
+    if (!doCliente) estranhos.add(disp || `registro sem cliente identific\xE1vel`);
+    const doServico = doCliente && idServicoDoRegistro(r) === idServico;
+    if (doCliente && !doServico) outros++;
+    for (const c of r?.cobrancas ?? []) {
+      const escolhida = doServico && (!filtroIds || filtroIds.has(Number(c.id_cobranca)));
+      (escolhida ? sel : ign).push(c);
+    }
+  }
+  const total = dinheiro(sel.reduce((s, c) => s + Number(c.valor_nota ?? 0), 0));
+  return { selecionadas: sel, ignoradas: ign, registros_outros_servicos: outros, clientes_estranhos: [...estranhos], total };
+}
+var resumoCobranca = (c) => ({
+  id_cobranca: c.id_cobranca,
+  descricao_nota: c.descricao_nota ?? c.descricao ?? null,
+  valor_nota: c.valor_nota ?? null,
+  data_vencimento: c.data_vencimento ?? null,
+  status: c.status ?? null
+});
+function escolherOpcao(lista, idKey, pedido, codigo) {
+  if (!Array.isArray(lista) || !lista.length) return { valor: void 0, erro: void 0 };
+  if (pedido !== void 0) {
+    const v = lista.find((x) => String(x[idKey]) === String(pedido));
+    return v ? { valor: v, erro: void 0 } : { valor: void 0, erro: `${idKey}=${pedido} n\xE3o est\xE1 nas op\xE7\xF5es: ${lista.map((x) => `${x[idKey]} ${x.display ?? x.nome_razaosocial ?? x.descricao ?? ""}`.trim()).join("; ")}` };
+  }
+  if (codigo) {
+    const v = lista.find((x) => String(x.codigo ?? "").toLowerCase() === codigo);
+    if (v) return { valor: v, erro: void 0 };
+  }
+  if (lista.length === 1) return { valor: lista[0], erro: void 0 };
+  return { valor: void 0, erro: `H\xE1 ${lista.length} op\xE7\xF5es para ${idKey}; informe uma: ${lista.map((x) => `${x[idKey]} ${x.display ?? x.nome_razaosocial ?? x.descricao ?? ""}`.trim()).join("; ")}` };
+}
+function registerNotas(server, hs) {
+  const max = hs.config.maxResponseChars;
+  server.registerTool(
+    "hubsoft_notas_listar",
+    {
+      title: "Listar notas fiscais (API oficial)",
+      description: "Somente leitura, API oficial. Lista notas emitidas de um modelo (NFCom, NFS-e, telecom 21/22/0, NF-e 55) num per\xEDodo, por empresa emitente, com filtro de status (ex.: rejeitada, timeout, em_transmissao, cancelada). Sem `empresa`, consulta todas as empresas da base. Resumo por nota: n\xFAmero, s\xE9rie, status, valor, emiss\xE3o, chave, tomador e link. Exige uma \xFAnica base.",
+      inputSchema: {
+        modelo,
+        data_inicio: data.describe("AAAA-MM-DD"),
+        data_fim: data.describe("AAAA-MM-DD"),
+        tipo_data: external_exports.enum(["data_emissao", "data_cadastro", "data_cancelamento"]).optional().describe("Padr\xE3o: data_emissao."),
+        empresa: external_exports.union([external_exports.string(), external_exports.number()]).optional().describe("id_empresa, parte do nome ou CNPJ. Padr\xE3o: todas."),
+        status: external_exports.string().optional().describe("NFCom: efetivada, rejeitada, timeout, em_transmissao, cancelada\u2026; NFS-e: autorizado, rejeitado, pendente\u2026; NF-e: efetivada, rejeitada\u2026; telecom: normal ou cancelada."),
+        numero: external_exports.string().optional(),
+        modelo_telecom: external_exports.enum(["21", "22", "0"]).optional().describe("S\xF3 para modelo=telecom (padr\xE3o 21)."),
+        pagina: external_exports.number().int().min(0).optional(),
+        itens_por_pagina: external_exports.number().int().min(1).max(500).optional().describe("Padr\xE3o 100."),
+        completo: external_exports.boolean().optional().describe("Devolve a nota inteira em vez do resumo.")
+      },
+      annotations: READ2
+    },
+    async (a) => {
+      try {
+        const m = MODELOS[a.modelo];
+        const alvo = escolherEmpresas(await empresas(hs), a.empresa);
+        if (!alvo.length) return responder(hs, { erro: `Nenhuma empresa corresponde a "${a.empresa}".` }, true);
+        const porEmpresa = [];
+        for (const e of alvo) {
+          const q = {
+            tipo_data: a.tipo_data ?? "data_emissao",
+            data_inicio: a.data_inicio,
+            data_fim: a.data_fim,
+            documento: String(e.cnpj ?? "").replace(/\D/g, ""),
+            pagina: a.pagina ?? 0,
+            itens_por_pagina: a.itens_por_pagina ?? 100,
+            order_type: "desc",
+            status: a.status ?? (a.modelo === "telecom" ? "todas" : a.modelo === "nfcom" ? "todos" : void 0)
+          };
+          if (a.numero) q[a.modelo === "nfcom" ? "n_nf" : "numero"] = a.numero;
+          if (a.modelo === "telecom") q.modelo = a.modelo_telecom ?? "21";
+          await vez(hs.config.baseUrl);
+          try {
+            const r = await hs.get(`${API}/${m.oficial}`, q);
+            const lista = r?.[m.chave] ?? [];
+            if (lista.length || alvo.length === 1)
+              porEmpresa.push({ id_empresa: e.id_empresa, empresa: e.nome_razaosocial, paginacao: r?.paginacao, notas: a.completo ? lista : lista.map((n) => resumoNota(n, a.modelo)) });
+          } catch (err2) {
+            porEmpresa.push({ id_empresa: e.id_empresa, empresa: e.nome_razaosocial, erro: err2.message });
+          }
+        }
+        return ok({ modelo: m.nome, periodo: `${a.data_inicio} a ${a.data_fim}`, empresas: porEmpresa, ...porEmpresa.length ? {} : { observacao: "Nenhuma nota no per\xEDodo em nenhuma empresa." } }, max);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+  server.registerTool(
+    "hubsoft_notas_cliente",
+    {
+      title: "Notas fiscais de um cliente (API oficial)",
+      description: "Somente leitura, API oficial (cliente/nota_fiscal). Notas j\xE1 autorizadas de um cliente: telecom 21/22 e Fatura de Servi\xE7os (0), NF-e, NFS-e e NFCom, por data de emiss\xE3o. Aceita id_cliente ou id_cliente_servico; per\xEDodos acima de 60 dias s\xE3o divididos. Exige uma \xFAnica base.",
+      inputSchema: {
+        id_cliente: external_exports.number().int().positive().optional(),
+        id_cliente_servico: external_exports.number().int().positive().optional().describe("Alternativa a id_cliente."),
+        data_inicio: data.optional().describe("Padr\xE3o: 60 dias atr\xE1s."),
+        data_fim: data.optional().describe("Padr\xE3o: hoje.")
+      },
+      annotations: READ2
+    },
+    async ({ id_cliente, id_cliente_servico, data_inicio, data_fim }) => {
+      try {
+        let id = id_cliente;
+        if (!id && id_cliente_servico) id = (await clienteDoServico(hs, id_cliente_servico))?.cliente?.id_cliente;
+        if (!id) return responder(hs, { erro: "Informe id_cliente ou um id_cliente_servico existente." }, true);
+        const fim = data_fim ?? hoje();
+        let ini = data_inicio ?? somarDias(fim, -59);
+        const blocos = [];
+        while (ini <= fim) {
+          const f = somarDias(ini, 59) < fim ? somarDias(ini, 59) : fim;
+          blocos.push([ini, f]);
+          ini = somarDias(f, 1);
+          if (blocos.length > 12) break;
+        }
+        const out2 = { telecom_e_fatura: [], nfe: [], nfse: [], nfcom: [] };
+        let cliente;
+        for (const [a, b] of blocos) {
+          await vez(hs.config.baseUrl);
+          const r = await hs.get(`${API}/cliente/nota_fiscal`, { busca: "id_cliente", termo_busca: id, data_inicio: a, data_fim: b });
+          cliente ??= r?.cliente;
+          for (const n of r?.notas_fiscais ?? [])
+            out2.telecom_e_fatura.push({ id: n.id_nota_fiscal, numero: n.numero_nota, serie: n.serie_nota, documento_fiscal: n.tipo_documento_fiscal?.display, empresa: n.empresa?.nome_razaosocial, valor: n.valor, emissao: n.data_emissao_br, cancelada: n.cancelado, link: n.link_publico, cobrancas: (n.nota_fiscal_cobranca ?? []).map((x) => x.id_cobranca) });
+          for (const n of r?.nfes ?? []) out2.nfe.push(resumoNota(n, "nfe"));
+          for (const n of r?.nfses ?? []) out2.nfse.push(resumoNota(n, "nfse"));
+          for (const n of r?.nfcoms ?? []) out2.nfcom.push(resumoNota(n, "nfcom"));
+        }
+        return ok({ cliente, periodo: `${blocos[0][0]} a ${fim}`, ...out2, observacao: "A API oficial s\xF3 devolve notas j\xE1 autorizadas/normais." }, max);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+  server.registerTool(
+    "hubsoft_consulta_tela",
+    {
+      title: "Consulta GET em rota interna (tela)",
+      description: `Somente leitura. GET numa rota interna da tela do Hubsoft (fora de /api/v1/integracao, n\xE3o documentada), para dados que a API oficial n\xE3o tem. S\xF3 prefixos: ${PREFIXOS_TELA.join(", ")}. Ex.: "nota_fiscal/nfcom/create" (op\xE7\xF5es do formul\xE1rio), "nota_fiscal/nfcom/123", "cliente/nota_fiscal/nfcom/cliente/10449/2026-11-01/2026-11-30". Exige uma \xFAnica base.`,
+      inputSchema: {
+        rota: external_exports.string().regex(/^[a-z0-9_\/-]+$/i, "Use apenas letras, n\xFAmeros, _ - e /").describe("Relativa a /api/v1/."),
+        parametros: external_exports.record(external_exports.string(), external_exports.union([external_exports.string(), external_exports.number(), external_exports.boolean()])).optional()
+      },
+      annotations: READ2
+    },
+    async ({ rota, parametros }) => {
+      try {
+        const r0 = rota.replace(/^\/+/, "");
+        if (r0.includes("..") || !PREFIXOS_TELA.some((p) => r0.startsWith(p)))
+          return responder(hs, { erro: `Rota fora dos prefixos permitidos (${PREFIXOS_TELA.join(", ")}).` }, true);
+        if (/\/(create|carregar|store|massivo|emitir|cancelar|retransmitir|excluir|inutilizar|voltar_fila|forcar_cancelamento)(\/|$)/.test(r0) && !/\/create$|\/create\/massivo$/.test(r0))
+          return responder(hs, { erro: "Rotas de a\xE7\xE3o n\xE3o s\xE3o aceitas aqui (s\xF3 leitura)." }, true);
+        await vez(hs.config.baseUrl);
+        const r = await hs.raw("GET", `${INTERNO}/${r0}`, { query: parametros });
+        return responder(hs, { http_status: r.status, resposta: r.body, aviso: "Rota interna, n\xE3o documentada: pode mudar sem aviso." }, !r.ok);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+  if (hs.config.readOnly) return;
+  server.registerTool(
+    "hubsoft_nota_emitir",
+    {
+      title: "Emitir nota fiscal (rota interna da tela)",
+      description: "ESCRITA, IRREVERS\xCDVEL. Emite notas fiscais (NFCom, NFS-e, telecom 21/22 ou NF-e 55) das cobran\xE7as de UM servi\xE7o de cliente, pelas rotas internas da tela (n\xE3o documentadas). Fluxo igual ao do di\xE1logo 'Emitir' do Hubsoft: l\xEA as op\xE7\xF5es, carrega as cobran\xE7as do per\xEDodo com o filtro do cliente, escolhe s\xF3 as do servi\xE7o (ou as ids_cobranca pedidas) e ignora todas as outras. confirmar=false (padr\xE3o): mostra as cobran\xE7as, o valor total, a empresa e a requisi\xE7\xE3o, sem enviar nada. Para emitir: confirmar=true e confirmar_valor_total igual ao total da simula\xE7\xE3o; antes de enviar a ferramenta recarrega e recusa se a sele\xE7\xE3o mudou. Nota autorizada n\xE3o se desfaz (s\xF3 cancelamento, com prazo e regras da SEFAZ/prefeitura). Nunca repete o envio. Exige uma \xFAnica base.",
+      inputSchema: {
+        modelo,
+        id_cliente_servico: external_exports.number().int().positive().describe("Servi\xE7o do cliente cujas cobran\xE7as viram nota."),
+        data_inicio: data.describe("In\xEDcio do per\xEDodo das cobran\xE7as (AAAA-MM-DD)."),
+        data_fim: data.describe("Fim do per\xEDodo (AAAA-MM-DD); no m\xE1ximo 92 dias depois do in\xEDcio."),
+        tipo_data: external_exports.enum(["data_vencimento", "data_pagamento"]).optional().describe("Padr\xE3o: data_vencimento."),
+        status_cobranca: external_exports.enum(["quitado", "aberto", "todos"]).optional().describe("Padr\xE3o da tela: quitado (s\xF3 pagas)."),
+        base_valor_nota: external_exports.enum(["valor_pago", "valor_liquido", "valor_original", "valor_original_desconto"]).optional().describe("Padr\xE3o da tela: valor_pago."),
+        incluir_encargos: external_exports.boolean().optional().describe("Padr\xE3o: true."),
+        id_empresa: external_exports.number().int().positive().optional().describe("Empresa emitente (obrigat\xF3ria se houver mais de uma nas op\xE7\xF5es)."),
+        id_tipo_documento_fiscal: external_exports.number().int().positive().optional().describe("S\xF3 NFCom; padr\xE3o: o de c\xF3digo 62."),
+        data_emissao: data.optional().describe("S\xF3 telecom 21/22; padr\xE3o: hoje."),
+        ids_cobranca: external_exports.array(external_exports.number().int().positive()).max(50).optional().describe("Emite s\xF3 estas cobran\xE7as do servi\xE7o."),
+        max_cobrancas: external_exports.number().int().min(1).max(50).optional().describe("Trava: recusa se a sele\xE7\xE3o passar disso (padr\xE3o 12)."),
+        confirmar: external_exports.boolean().optional().describe("false (padr\xE3o) = s\xF3 simula. true = emite."),
+        confirmar_valor_total: external_exports.string().optional().describe('Obrigat\xF3rio para emitir: o valor total da simula\xE7\xE3o, ex.: "64.68".')
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+    },
+    async (a) => {
+      try {
+        const m = MODELOS[a.modelo];
+        const bloqueios = [];
+        const avisos = [
+          "Rotas internas do Hubsoft, n\xE3o documentadas: podem mudar sem aviso.",
+          "Nota autorizada \xE9 documento fiscal: n\xE3o se desfaz; corrigir s\xF3 por cancelamento (com prazo) ou substitui\xE7\xE3o."
+        ];
+        if (a.data_fim < a.data_inicio) return responder(hs, { erro: "data_fim antes de data_inicio." }, true);
+        if (Date.parse(a.data_fim) - Date.parse(a.data_inicio) > 92 * dia) return responder(hs, { erro: "Per\xEDodo maior que 92 dias." }, true);
+        const cs = await clienteDoServico(hs, a.id_cliente_servico);
+        if (!cs) return responder(hs, { erro: `Servi\xE7o ${a.id_cliente_servico} n\xE3o encontrado nesta base.` }, true);
+        const cliente = clienteFiltro(cs.cliente);
+        const op = await interno(hs, "GET", m.opcoes);
+        if (!op.ok) return responder(hs, { etapa: "opcoes", http_status: op.status, resposta: op.body, dica: op.status === 403 ? "O usu\xE1rio precisa da permiss\xE3o de emitir este tipo de nota no Hubsoft." : void 0 }, true);
+        const emp = escolherOpcao(op.body?.empresas, "id_empresa", a.id_empresa);
+        if (emp.erro) bloqueios.push(emp.erro);
+        const td = a.modelo === "nfcom" ? escolherOpcao(op.body?.tipos_documento_fiscal, "id_tipo_documento_fiscal", a.id_tipo_documento_fiscal, "62") : { valor: void 0, erro: void 0 };
+        if (td.erro) bloqueios.push(td.erro);
+        const filtros = montarFiltros(a, cliente, emp.valor, td.valor);
+        const car = async () => interno(hs, "POST", m.carregar, filtros);
+        const c1 = await car();
+        if (!c1.ok || c1.body?.status !== "success")
+          return responder(hs, { etapa: "carregar", http_status: c1.status, resposta: c1.body, filtros_enviados: filtros, aviso: avisos[0] }, true);
+        const registros = c1.body?.registros ?? [];
+        const sel = selecionar(registros, cliente, a.id_cliente_servico, a.ids_cobranca);
+        const limite = a.max_cobrancas ?? 12;
+        if (sel.clientes_estranhos.length)
+          bloqueios.push(`O carregamento trouxe cobran\xE7as de outros clientes (${sel.clientes_estranhos.slice(0, 3).join("; ")}): o filtro de cliente n\xE3o foi aplicado. Nada ser\xE1 emitido.`);
+        if (!sel.selecionadas.length)
+          bloqueios.push(`Nenhuma cobran\xE7a do servi\xE7o ${a.id_cliente_servico} no per\xEDodo com status_cobranca=${filtros.status_cobranca} (o padr\xE3o da tela emite s\xF3 cobran\xE7as quitadas).`);
+        if (sel.selecionadas.length > limite) bloqueios.push(`A sele\xE7\xE3o tem ${sel.selecionadas.length} cobran\xE7as, acima de max_cobrancas=${limite}.`);
+        if (a.ids_cobranca?.length) {
+          const achadas = new Set(sel.selecionadas.map((c) => Number(c.id_cobranca)));
+          const faltam = a.ids_cobranca.filter((x) => !achadas.has(x));
+          if (faltam.length) bloqueios.push(`Cobran\xE7as pedidas que n\xE3o vieram no carregamento: ${faltam.join(", ")}.`);
+        }
+        if (!m.enviaSelecionadas)
+          avisos.push(`${m.nome}: a tela n\xE3o envia a lista escolhida; o servidor refaz a sele\xE7\xE3o pelos filtros e descarta as ${sel.ignoradas.length} cobran\xE7a(s) em cobrancas_ignorar.`);
+        const requisicao = { metodo: "POST", url: `${hs.config.baseUrl}${INTERNO}/${m.emitir}`, cobrancas_enviadas: m.enviaSelecionadas ? sel.selecionadas.length : 0, cobrancas_ignoradas: sel.ignoradas.length };
+        const resumo2 = {
+          modelo: m.nome,
+          empresa: emp.valor ? emp.valor.display ?? emp.valor.nome_razaosocial : null,
+          ...td.valor ? { tipo_documento_fiscal: td.valor.display ?? td.valor.descricao } : {},
+          cliente: cliente.display,
+          servico: cs.servico ? `${a.id_cliente_servico} ${cs.servico.nome ?? ""}`.trim() : a.id_cliente_servico,
+          periodo: `${a.data_inicio} a ${a.data_fim} (${filtros.tipo_data}), cobran\xE7as ${filtros.status_cobranca}, base ${filtros.base_valor_nota}`,
+          ...a.modelo === "telecom" ? { data_emissao: filtros.data_emissao.slice(0, 10) } : {},
+          cobrancas: sel.selecionadas.map(resumoCobranca),
+          valor_total: sel.total,
+          outros_servicos_do_cliente_ignorados: sel.registros_outros_servicos
+        };
+        if (a.confirmar && !bloqueios.length) {
+          if (!a.confirmar_valor_total) bloqueios.push(`Informe confirmar_valor_total="${sel.total}" para emitir.`);
+          else if (dinheiro(a.confirmar_valor_total.replace(",", ".")) !== sel.total)
+            bloqueios.push(`confirmar_valor_total=${a.confirmar_valor_total} difere do total atual ${sel.total}.`);
+        }
+        if (!a.confirmar || bloqueios.length) {
+          return responder(hs, {
+            modo: "simulacao",
+            nada_foi_enviado: true,
+            ...bloqueios.length ? { bloqueado: bloqueios } : {},
+            ...resumo2,
+            requisicao_que_seria_enviada: requisicao,
+            avisos,
+            ...bloqueios.length ? {} : { para_executar: `Mostre ao usu\xE1rio as cobran\xE7as e o total; com OK expl\xEDcito, repita com confirmar=true e confirmar_valor_total="${sel.total}".` }
+          }, Boolean(a.confirmar && bloqueios.length));
+        }
+        const c2 = await car();
+        const sel2 = c2.ok ? selecionar(c2.body?.registros ?? [], cliente, a.id_cliente_servico, a.ids_cobranca) : void 0;
+        const ids = (s) => s.selecionadas.map((c) => Number(c.id_cobranca)).sort().join(",");
+        if (!sel2 || sel2.clientes_estranhos.length || ids(sel2) !== ids(sel) || sel2.total !== sel.total || sel2.ignoradas.length !== sel.ignoradas.length) {
+          return responder(hs, { modo: "execucao", nada_foi_enviado: true, bloqueado: ["A sele\xE7\xE3o mudou entre a confer\xEAncia e o envio (ou o recarregamento falhou). Simule de novo."], ...resumo2 }, true);
+        }
+        await vez(hs.config.baseUrl);
+        const r = await hs.raw("POST", `${INTERNO}/${m.emitir}`, { body: { ...filtros, ...m.enviaSelecionadas ? { cobrancas: sel2.selecionadas } : {}, cobrancas_ignorar: sel2.ignoradas } });
+        const sucesso = r.ok && r.body?.status === "success";
+        const registro = {
+          ferramenta: "hubsoft_nota_emitir",
+          metodo: "POST",
+          url: requisicao.url,
+          modelo: a.modelo,
+          id_cliente_servico: a.id_cliente_servico,
+          id_cliente: cliente.id_cliente,
+          cobrancas: sel2.selecionadas.map((c) => c.id_cobranca),
+          cobrancas_ignoradas: sel2.ignoradas.length,
+          valor_total: sel2.total,
+          http_status: r.status,
+          resposta: r.body
+        };
+        auditar(hs, registro);
+        return responder(hs, {
+          modo: "execucao",
+          resultado: { http_status: r.status, sucesso, resposta: r.body, ...r.status === 429 ? { retry_after: r.retryAfter, observacao: "N\xE3o foi repetido." } : {} },
+          ...resumo2,
+          proximo_passo: `A transmiss\xE3o pode levar alguns minutos. Confira com hubsoft_notas_listar (modelo=${a.modelo}, status rejeitada/timeout/efetivada) ou hubsoft_notas_cliente. N\xE3o emita de novo sem conferir: a ferramenta nunca repete o envio.`,
+          avisos,
+          ...registro.aviso_auditoria ? { aviso_auditoria: registro.aviso_auditoria } : {}
+        }, !sucesso);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+}
+
 // src/registry.ts
 function collectTools(hs) {
   const defs = [];
@@ -23800,12 +24204,13 @@ function collectTools(hs) {
   registerExportacao(collector, hs);
   registerLote(collector, hs);
   registerEquipamento(collector, hs);
+  registerNotas(collector, hs);
   registerPlanos(collector, hs);
   return defs;
 }
 
 // src/version.ts
-var VERSION = "0.14.1";
+var VERSION = "0.15.0";
 
 // src/multi.ts
 function diagnosticoVariaveis() {
@@ -23826,7 +24231,10 @@ var UMA_BASE_LEITURA = /* @__PURE__ */ new Set([
   "hubsoft_exportar_equipamentos",
   "hubsoft_plano_ler",
   "hubsoft_plano_opcoes",
-  "hubsoft_plano_auditar_fiscal"
+  "hubsoft_plano_auditar_fiscal",
+  "hubsoft_notas_listar",
+  "hubsoft_notas_cliente",
+  "hubsoft_consulta_tela"
 ]);
 function exigeUmServidor(t) {
   return t.config.annotations?.readOnlyHint === false && t.name !== "hubsoft_graphql" || UMA_BASE_LEITURA.has(t.name);

@@ -264,6 +264,9 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_plano_ler` 🔧 | Plano com a **composição fiscal** de cada item: documento (NFCom/NFS-e/fatura), ICMS, PIS/COFINS e bases, CBS/IBS, cClass, serviço NFS-e, FUST/FUNTTEL, com alertas |
 | `hubsoft_plano_opcoes` 🔧 | Opções válidas da tela de edição de plano (documentos fiscais, serviços NFS-e, CSTs, cClass…) como id + código + descrição |
 | `hubsoft_plano_auditar_fiscal` 🔧 | **Auditoria fiscal** de um, vários ou todos os planos ativos (8 regras: PIS/COFINS invertidos, bases sem excluir ICMS/ISS, fatura sem DF-e em 2027, item sem CBS…); grava CSV dos alertas |
+| `hubsoft_notas_listar` | Notas emitidas por modelo (NFCom, NFS-e, telecom 21/22/0, NF-e 55), período, empresa e status (ex.: rejeitadas, timeout). API oficial |
+| `hubsoft_notas_cliente` | Notas autorizadas de um cliente (todos os modelos), por id_cliente ou id_cliente_servico. API oficial |
+| `hubsoft_consulta_tela` 🔧 | GET de leitura em rotas internas de nota fiscal e configuração fiscal, para o que a API oficial não tem |
 | `hubsoft_desbloqueio_confianca` ✏️ | Desbloqueio em confiança |
 | `hubsoft_enviar_fatura_email` ✏️ | Envia fatura por e-mail |
 | `hubsoft_configurar_autenticacao` ✏️ | `phy_addr`, interface (PON), login, senha e observações da autenticação |
@@ -275,6 +278,7 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_vincular_lote` ✏️⚠️ | Vincula em lote ONUs já autorizadas a partir de um CSV na pasta das exportações (`HUBSOFT_EXPORT_DIR`) (simulação, depois execução) |
 | `hubsoft_equipamento_inativar` ✏️⚠️🔧 | Inativa (soft delete) um equipamento de conexão; recusa se houver serviços ligados, salvo `forcar=true` |
 | `hubsoft_equipamento_reativar` ✏️🔧 | Reativa um equipamento inativado (restore) |
+| `hubsoft_nota_emitir` ✏️⚠️🔧 | **Emite nota** (NFCom, NFS-e, telecom 21/22 ou NF-e 55) das cobranças de **um** serviço, pelas rotas da tela; simula primeiro e exige `confirmar_valor_total` |
 | `hubsoft_plano_composicao_editar` ✏️🔧 | Altera campos fiscais de **um** item da composição de **um** plano (lista branca, diff, backup). **v0.14: só simula** até o formato do salvamento ser confirmado |
 
 Com 2 ou mais bases, todas as ferramentas aceitam o parâmetro `servidor` (padrão: todas).
@@ -376,6 +380,25 @@ base_pf;1388;FHTT0A1B2C3D;S;S
 - **Recusa** a inativação se houver serviços ligados ou se a contagem não terminar, salvo `forcar=true`.
 - **Reativar.** Um equipamento inativo costuma não aparecer na leitura prévia (404). Nesse caso o nome é conferido depois do restore e uma divergência é apontada, com a sugestão de inativar de novo.
 - O resultado traz o diff antes/depois e o comando para reverter; cada execução vai para a auditoria.
+
+## Notas fiscais
+
+**Leitura pela API oficial; emissão pelas rotas internas da tela** (a API oficial não tem rota de emissão: só lista, edita id externo, edita NFS-e de sistema próprio e reenvia por e-mail).
+
+| Modelo | Opções (GET) | Carregar cobranças (POST) | Emitir (POST) | Corpo da emissão |
+|---|---|---|---|---|
+| NFCom (62) | `nota_fiscal/nfcom/create` | `nota_fiscal/nfcom/carregar` | `nota_fiscal/nfcom` | filtros + `cobrancas` + `cobrancas_ignorar` |
+| NFS-e | `nota_fiscal/nfse/create` | `nota_fiscal/nfse/carregar` | `nota_fiscal/nfse` | filtros + `cobrancas_ignorar` |
+| Telecom 21/22 | `nota_fiscal/telecom/create` | `nota_fiscal/telecom/carregar` | `nota_fiscal/telecom` | filtros + `data_emissao` + `cobrancas_ignorar` |
+| NF-e 55 | `nota_fiscal/nfe/create/massivo` | `nota_fiscal/nfe/carregar_massivo` | `nota_fiscal/nfe/massivo` | filtros + `cobrancas_ignorar` |
+
+Prefixo `/api/v1/` (fora de `/integracao`), mapeado no código da tela em 05/12/2026. `hubsoft_nota_emitir`:
+
+1. Busca o cliente do `id_cliente_servico` (API oficial), lê as opções (empresa emitente; na NFCom, o tipo de documento de código 62) e carrega as cobranças do período com o **filtro do cliente** e os mesmos padrões da tela (`status_cobranca=quitado`, `base_valor_nota=valor_pago`, `tipo_data=data_vencimento`).
+2. Escolhe só as cobranças do serviço (ou as `ids_cobranca` pedidas) e põe **todas** as outras em `cobrancas_ignorar`. Na NFS-e, telecom e NF-e a tela não manda a lista escolhida: o servidor refaz a seleção pelos filtros.
+3. Recusa se o carregamento trouxer outro cliente (filtro não aplicado), se não houver cobrança, se passar de `max_cobrancas` (padrão 12) ou se houver mais de uma empresa e `id_empresa` não for informado.
+4. Simulação (padrão): cobranças, total, empresa e requisição. Para emitir: `confirmar=true` e `confirmar_valor_total` igual ao total; a ferramenta **recarrega** e recusa se a seleção mudou, envia **uma vez** e grava auditoria.
+5. Nota autorizada não se desfaz. Confira o resultado com `hubsoft_notas_listar` (status `rejeitada`, `timeout`, `efetivada`…).
 
 ## Planos e composição fiscal 🔧
 
