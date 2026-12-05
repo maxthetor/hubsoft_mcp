@@ -2,7 +2,7 @@
 // Nenhuma chamada vai à API real.
 import http from "node:http";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -52,7 +52,7 @@ function reset() {
     ] }],
   ]);
   reqs = [];
-  flags = { negar: new Set() };
+  flags = { negar: new Set(), putErro: new Set(), putMudaValor: new Set() };
 }
 reset();
 
@@ -61,6 +61,11 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d);
   const p = new URL(q.url, "http://x").pathname;
   if (p === "/oauth/token") return send({ token_type: "Bearer", access_token: "tok", expires_in: 3600 });
   reqs.push({ m: q.method, p, body: b ? JSON.parse(b) : null });
+  if (p === "/api/v1/configuracao/fiscal/servico_nfse")
+    return send({ status: "success", servicos_nfse: { data: [
+      { id_servico_nfse: 31, codigo: "1.07", descricao: "NOTA REF. A EQUIPAMENTOS", aliquota_iss: "2", aliquota_cbs: null, id_cst_ibs_cbs: null, id_cclass_tributacao: null, codigo_indicador_operacao_consumo: null, consumidor_final: "1" },
+      { id_servico_nfse: 40, codigo: "990101", descricao: "LOCAÇÃO DE EQUIPAMENTOS", aliquota_iss: "0", aliquota_cbs: "0.9", id_cst_ibs_cbs: 1, id_cclass_tributacao: 1, codigo_indicador_operacao_consumo: "100301", consumidor_final: "0" },
+    ] } });
   if (p === `${API}/configuracao/servico`)
     return send({ status: "success", servicos: [...st.values()].map(s => ({ id_servico: s.id_servico, descricao: s.descricao, ativo: s.ativo })) });
   const m = p.match(/^\/api\/v1\/configuracao\/geral\/servico\/(\d+)(\/edit)?$/);
@@ -69,7 +74,15 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d);
     if (flags.negar.has(id)) return send({ status: "error", msg: "Acesso negado" }, 403);
     const s = st.get(id);
     if (!s) return send({ status: "error", msg: "não encontrado" }, 404);
-    if (q.method === "PUT") return send({ status: "error", msg: "PUT não deveria ser enviado neste teste" }, 500);
+    if (q.method === "PUT") {
+      if (flags.putErro.has(id)) return send({ status: "error", msg: "O campo X é obrigatório", errors: ["X"] }, 422);
+      const novo = JSON.parse(b);
+      if (flags.putMudaValor.has(id)) novo.valor = "999.99"; // servidor muda algo que não foi pedido
+      novo.data_atualizacao = "2026-12-05 17:00:00"; // volátil: não conta como divergência
+      novo.servico_composicao = [...novo.servico_composicao].reverse(); // ordem diferente: não conta
+      st.set(id, novo);
+      return send({ status: "success", msg: "Servico atualizado com sucesso", servico: novo });
+    }
     if (m[2]) return send({ status: "success", servico: structuredClone(s), tipos_documento_fiscal: [
       { id_tipo_documento_fiscal: 36, codigo: "62", descricao: "NFCom" }, { id_tipo_documento_fiscal: 8, codigo: "NFSE", descricao: "NFS-e" }, { id_tipo_documento_fiscal: 7, codigo: "0", descricao: "Fatura de Serviços" }],
       servicos_nfse: Object.values(nfse), csts_tributacao: [{ id_cst_tributacao: 1, codigo: "00", descricao: "Tributada integralmente" }],
@@ -118,7 +131,11 @@ assert.deepEqual(r.json.composicao[1].servico_nfse, { id: 31, codigo: "1.07", de
 assert.equal(r.json.soma_percentuais, 100);
 assert.ok(!r.json.composicao_bruta);
 const regras101 = r.json.alertas_fiscais.map(a => a.regra).sort();
-assert.deepEqual(regras101, [1, 2, 3, 3, 5, 6], JSON.stringify(r.json.alertas_fiscais));
+assert.deepEqual(regras101, [1, 2, 3, 3, 5, 6, 9, 9], JSON.stringify(r.json.alertas_fiscais));
+const a5 = r.json.alertas_fiscais.find(a => a.regra === 5);
+assert.ok(/Serviço NFS-e 1.07 .* sem alíquota CBS, CST IBS\/CBS, cClassTrib/.test(a5.problema), a5.problema);
+assert.ok(r.json.alertas_fiscais.some(a => a.regra === 9 && /cIndOp/.test(a.problema)));
+assert.ok(r.json.alertas_fiscais.some(a => a.regra === 9 && /consumidor final fixo = 1 numa base PJ/.test(a.problema)));
 
 r = await call(c, "hubsoft_plano_ler", { servidor: "base_pj", id_servico: 101, completo: true });
 assert.equal(r.json.composicao_bruta[0].id_composicao, 5914);
@@ -233,9 +250,9 @@ assert.equal(r.json.item_depois.servico_nfse.id, 40);
 assert.ok(!r.json.alertas_fiscais_depois.some(a => a.regra === 6), "regra 6 resolvida");
 assert.ok(r.json.avisos.length >= 2);
 
-// cClass sem lista no /edit: aviso, não bloqueio
+// cClass sem lista no /edit: bloqueia (não dá para atualizar o objeto aninhado como a tela)
 r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { id_cclass: 3 } });
-assert.ok(!r.json.bloqueado); assert.ok(r.json.avisos.some(a => /id_cclass=3: lista de opções não identificada/.test(a)));
+assert.ok(r.json.bloqueado.some(b => /id_cclass=3: lista de opções não identificada/.test(b)), r.text);
 
 // percentuais que não somam 100, item de outro plano, nada muda, fora de 0-100
 r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { representacao_percentual: 70 } });
@@ -247,12 +264,87 @@ assert.ok(r.json.bloqueado.some(b => /Nada muda/.test(b)));
 r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { icms: 120 } });
 assert.ok(r.json.bloqueado.some(b => /fora de 0 a 100/.test(b)));
 
-// confirmar=true: formato do PUT ainda não confirmado → recusa sem enviar
+// ---------------------------------------------------------------- gravação real (PUT)
+const bak = () => readdirSync(exportDir).filter(f => f.startsWith("backup_plano_"));
+st.get(101).servico_composicao[0].$$hashKey = "object:12";
 reqs = [];
-r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5914, alteracoes: { pis: "0.65", cofins: "3" }, confirmar: true });
-assert.ok(r.err && r.json.bloqueado.some(b => /formato do salvamento \(PUT\) ainda não foi confirmado/.test(b)), r.text);
-assert.equal(puts().length, 0, "nenhum PUT enviado");
-assert.ok(!readdirSync(exportDir).some(f => f.startsWith("backup_plano_")), "sem backup quando não executa");
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 101, id_composicao: 5915, alteracoes: { id_servico_nfse: 40, tipo_bc_ibs_cbs: "valor_original_menos_outros_impostos" }, confirmar: true });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.modo, "execucao"); assert.equal(r.json.resultado.sucesso, true);
+assert.equal(puts().length, 1, "um PUT");
+const corpoPut = puts()[0].body;
+assert.equal(puts()[0].p, "/api/v1/configuracao/geral/servico/101");
+assert.ok(!("servico" in corpoPut) && corpoPut.id_servico === 101, "objeto servico puro, sem embrulho");
+assert.ok(!JSON.stringify(corpoPut).includes("$$hashKey"), "sem $$hashKey");
+const itPut = corpoPut.servico_composicao.find(x => x.id_composicao === 5915);
+assert.equal(itPut.id_servico_nfse, 40); assert.equal(itPut.servico_nfse.codigo, "990101", "objeto aninhado atualizado junto com o id");
+assert.ok(reqs.some(x => x.m === "GET" && x.p === "/api/v1/configuracao/geral/servico/101/edit"), "lê pelo /edit, como a tela");
+assert.ok(!r.json.divergencias, "sem divergência (data_atualizacao e ordem ignoradas)");
+assert.ok(r.json.backup && bak().length === 1);
+const salvo = JSON.parse(readFileSync(r.json.backup, "utf8"));
+assert.equal(salvo.servico_composicao.find(x => x.id_composicao === 5915).id_servico_nfse, 31, "backup é o estado anterior");
+assert.ok(r.json.diff.some(d => d.campo === "id_servico_nfse" && d.antes === 31 && d.depois === 40));
+const aud = readFileSync(join(raiz, "auditoria.jsonl"), "utf8").trim().split("\n").map(JSON.parse).pop();
+assert.equal(aud.ferramenta, "hubsoft_plano_composicao_editar"); assert.equal(aud.metodo, "PUT");
+
+// servidor muda algo não pedido → gravação divergente, sem correção automática
+flags.putMudaValor.add(104); reqs = [];
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 104, id_composicao: 7001, alteracoes: { pis: "0.7" }, confirmar: true });
+assert.ok(r.err && /divergente/.test(r.json.erro), r.text);
+assert.ok(r.json.divergencias.some(d => d.campo === "valor" && d.motivo === "mudou sem ser pedido"), JSON.stringify(r.json.divergencias));
+assert.equal(puts().length, 1, "não tenta corrigir");
+assert.equal(r.json.reverter.ferramenta, "hubsoft_plano_restaurar_backup");
+const backup104 = r.json.backup;
+
+// restaurar o backup: simulação e execução
+r = await call(c, "hubsoft_plano_restaurar_backup", { servidor: "base_pj", arquivo: backup104.split(/[\\/]/).pop() });
+assert.ok(!r.err, r.text); assert.equal(r.json.modo, "simulacao"); assert.ok(r.json.campos_que_voltam >= 2);
+flags.putMudaValor.clear();
+r = await call(c, "hubsoft_plano_restaurar_backup", { servidor: "base_pj", arquivo: backup104, confirmar: true });
+assert.ok(!r.err, r.text);
+assert.equal(st.get(104).valor, undefined, "valor mudado pelo servidor saiu ao restaurar");
+assert.equal(String(st.get(104).servico_composicao.find(x => x.id_composicao === 7001).pis), "0.65", "voltou ao backup");
+r = await call(c, "hubsoft_plano_restaurar_backup", { servidor: "base_pf", arquivo: backup104 });
+assert.ok(r.err && /é da base base_pj/.test(r.text));
+r = await call(c, "hubsoft_plano_restaurar_backup", { servidor: "base_pj", arquivo: "/etc/passwd" });
+assert.ok(r.err && /precisa estar em/.test(r.text));
+
+// Hubsoft recusa (422): erro com a mensagem, sem repetir
+flags.putErro.add(102); reqs = [];
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.7" }, confirmar: true });
+assert.ok(r.err); assert.equal(r.json.resultado.http_status, 422); assert.equal(puts().length, 1);
+flags.putErro.clear();
+
+// ---------------------------------------------------------------- lote
+// planos 101 (5914 com base IBS/CBS valor_original) e 102 (6001 ok), 105 (inativo, 8101)
+st.get(105).servico_composicao[0].tipo_bc_ibs_cbs = "valor_original";
+reqs = [];
+const ALT = { tipo_bc_ibs_cbs: "valor_original_menos_outros_impostos" };
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", usar_auditoria: { regra: 3, ids_servico: [101, 102, 105] }, alteracoes: ALT });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.modo, "simulacao"); assert.equal(puts().length, 0);
+assert.deepEqual(r.json.planos.map(x => x.id_servico), [101, 105], "só os planos com regra 3");
+assert.ok(/confirmar_planos=2/.test(r.json.para_executar));
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", usar_auditoria: { regra: 3, ids_servico: [101, 102, 105] }, alteracoes: ALT, confirmar: true, confirmar_planos: 3 });
+assert.ok(r.err && r.json.bloqueado.some(b => /confirmar_planos precisa ser 2/.test(b))); assert.equal(puts().length, 0);
+
+// segundo plano falha → para, relatório CSV, retomar
+flags.putErro.add(105);
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", itens: [{ id_servico: 105, id_composicao: 8101 }, { id_servico: 101, id_composicao: 5914 }], alteracoes: ALT, confirmar: true, confirmar_planos: 2, pausa_ms: 0 });
+assert.ok(r.err, r.text);
+assert.equal(r.json.feitos, 1); assert.equal(r.json.falhou.id_servico, 105); assert.equal(r.json.retomar_a_partir_de, 2);
+assert.ok(r.json.arquivo_csv);
+const csvLote = readFileSync(r.json.arquivo_csv, "utf8");
+assert.ok(csvLote.includes("101;") && csvLote.includes(";ok;") && csvLote.includes(";erro;"), csvLote);
+flags.putErro.clear();
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", itens: [{ id_servico: 105, id_composicao: 8101 }], alteracoes: ALT, confirmar: true, confirmar_planos: 1 });
+assert.ok(!r.err, r.text); assert.equal(r.json.feitos, 1);
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_servico: [101, 105], regras: [3] });
+assert.ok(!r.json.planos.some(p => p.alertas.some(a => [5914, 8101].includes(a.id_composicao))), "regra 3 resolvida nos itens gravados");
+
+// max_planos: divide em chamadas
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", itens: [{ id_servico: 102, id_composicao: 6001 }, { id_servico: 104, id_composicao: 7001 }], alteracoes: { pis: "0.66" }, max_planos: 1 });
+assert.equal(r.json.desta_chamada.planos, 1); assert.equal(r.json.proxima_chamada_a_partir_de, 1);
 
 // escrita exige uma base
 r = await call(c, "hubsoft_plano_composicao_editar", { id_servico: 101, id_composicao: 5914, alteracoes: { pis: "0.65" } });

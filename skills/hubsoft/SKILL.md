@@ -69,7 +69,7 @@ Quando o login exige 2FA, o próprio MCP abre uma página no navegador (a CLI pe
 
 ## Ações que alteram dados
 
-Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar`, `plano_composicao_editar` e `nota_emitir`. Fluxo obrigatório:
+Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar`, `plano_composicao_editar`, `plano_composicao_editar_lote`, `plano_restaurar_backup` e `nota_emitir`. Fluxo obrigatório:
 
 1. Passe `servidor` com **uma** base: a base onde o cliente foi encontrado.
 2. Chame **sem** `confirmar`, que é a simulação. Mostre ao usuário o estado atual, a requisição, o efeito esperado e os avisos (CPE vinculada a outro serviço, `phy_addr` fora do inventário, serviço cancelado, rollback).
@@ -96,7 +96,9 @@ Emitir: `nota_emitir` (rotas da tela, irreversível). Sempre `confirmar=false` p
 2. Proponha a mudança. Alíquota, regime (cumulativo × não cumulativo) e código de serviço são decisões do usuário/contabilidade: não decida sozinho.
 3. Para ids (serviço NFS-e, documento, CST, cClass), consulte `plano_opcoes`.
 4. `plano_composicao_editar` com `confirmar=false`; mostre o diff e os alertas que sobram; peça OK explícito.
-5. Só então `confirmar=true` (na v0.14 ainda é recusado: o formato do salvamento não foi confirmado; oriente a alteração pela tela com base no diff).
+5. Só então `confirmar=true`. Se vier "gravação divergente", mostre as divergências e ofereça `plano_restaurar_backup` com o arquivo indicado; não tente corrigir sozinho.
+
+Em massa: `plano_composicao_editar_lote` (itens ou `usar_auditoria`), sempre simulando antes; mostre quantos planos/itens e os bloqueios; grave com `confirmar_planos` igual ao número da simulação e retome com `a_partir_de` se vier `retomar_a_partir_de`. Se parar num erro, mostre o motivo antes de retomar.
 
 `plano_auditar_fiscal` sem `ids_servico` varre todos os planos ativos e grava um CSV; se vier `retomar_a_partir_de`, repita com `a_partir_de`. Com mais de 5 planos a resposta é compacta (ids por regra + `sugestoes`); não peça `detalhar=true` para muitos planos, aponte o CSV. Nunca edite planos de outra base sem pedido do usuário. Alterar a composição muda só as próximas notas/faturas.
 

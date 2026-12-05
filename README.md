@@ -279,7 +279,9 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_equipamento_inativar` ✏️⚠️🔧 | Inativa (soft delete) um equipamento de conexão; recusa se houver serviços ligados, salvo `forcar=true` |
 | `hubsoft_equipamento_reativar` ✏️🔧 | Reativa um equipamento inativado (restore) |
 | `hubsoft_nota_emitir` ✏️⚠️🔧 | **Emite nota** (NFCom, NFS-e, telecom 21/22 ou NF-e 55) das cobranças de **um** serviço, pelas rotas da tela; simula primeiro e exige `confirmar_valor_total` |
-| `hubsoft_plano_composicao_editar` ✏️🔧 | Altera campos fiscais de **um** item da composição de **um** plano (lista branca, diff, backup). **v0.14: só simula** até o formato do salvamento ser confirmado |
+| `hubsoft_plano_composicao_editar` ✏️🔧 | Altera campos fiscais de **um** item da composição de **um** plano (lista branca, diff, backup, PUT, releitura e conferência) |
+| `hubsoft_plano_composicao_editar_lote` ✏️⚠️🔧 | Mesma alteração fiscal em vários planos (lista de itens ou itens apontados por uma regra da auditoria); um PUT por plano, para no primeiro erro, relatório CSV |
+| `hubsoft_plano_restaurar_backup` ✏️🔧 | Regrava um plano como estava num backup `backup_plano_*.json` |
 
 Com 2 ou mais bases, todas as ferramentas aceitam o parâmetro `servidor` (padrão: todas).
 
@@ -408,7 +410,7 @@ A API de integração (`configuracao/servico`) só traz id, descrição e valor 
 |---|---|---|
 | GET | `configuracao/geral/servico/{id}` | plano completo com `servico_composicao[]` |
 | GET | `configuracao/geral/servico/{id}/edit` | plano + listas de opções |
-| PUT | `configuracao/geral/servico/{id}` | salvar (formato **ainda não confirmado**) |
+| PUT | `configuracao/geral/servico/{id}` | salvar: corpo = objeto `servico` do `/edit`, puro (confirmado no código da tela) |
 
 - **Permissão:** o usuário do MCP precisa poder abrir *Configurações › Serviços* no Hubsoft. Sem isso as rotas dão 401/403 e a resposta explica.
 - **Uma base por vez:** `servidor` é obrigatório nas quatro ferramentas (os ids de plano não valem entre bases).
@@ -423,11 +425,15 @@ A API de integração (`configuracao/servico`) só traz id, descrição e valor 
 | 5 | Item fora da NFCom sem `percentual_cbs` | Configurar CBS/IBS |
 | 6 | Locação/aluguel com serviço NFS-e 1.07 (com ISS) | Serviço NFS-e 990101 LOCAÇÃO (ISS 0) |
 | 7 | Soma de `representacao_percentual` ≠ 100 | Ajustar |
+| 5 (NFS-e) | Item NFS-e cujo **serviço NFS-e** está sem alíquota CBS, CST IBS/CBS ou cClassTrib (a CBS da NFS-e vem do serviço, não da composição); NF-e 55: conferir no produto/regra fiscal | Configurar no serviço NFS-e |
+| 9 | Serviço NFS-e sem cIndOp, ou com consumidor final = 1 numa base PJ | Revisar o serviço NFS-e |
 | 8 | Mesmo tipo de item (pelo `tipo_servico`: SCM, SVA…; e locação, IP fixo, instalação pelo texto), da mesma empresa emissora, com PIS/COFINS diferentes entre planos | Revisar com a contabilidade |
 
   O documento fiscal é reconhecido pelo **código** (`62` NFCom, `0` Fatura de Serviços, `iss` NFS-e, `55` NF-e), porque os ids mudam de base para base (NFCom = 36 na base_pj e 27 na base_pf). Sem `ids_servico`, audita todos os planos ativos e grava `auditoria_planos_<base>_<data>.csv` em `HUBSOFT_EXPORT_DIR`. Com mais de 5 planos, a resposta traz só os `id_composicao` com alerta por plano e regra (o texto completo fica no CSV); `detalhar=true` lista tudo. Respeita o limite de requisições e para em ~50 s (limite da ponte do Cowork), devolvendo `retomar_a_partir_de`. As sugestões são pontos de revisão, não decisões tributárias.
 - **Edição** (`hubsoft_plano_composicao_editar`, escrita): um plano e um item por chamada; só os campos `pis, cofins, tipo_bc_pis, tipo_bc_cofins, tipo_bc_ibs_cbs, percentual_cbs, percentual_ibs_uf, percentual_ibs_mun, id_cst_tributacao_ibs_cbs, id_cclass_tributacao, id_tipo_documento_fiscal, id_servico_nfse, tipo_tributo, icms, id_cst_pis, id_cst_cofins, id_cclass, incluir_nfcom, descricao_nota_fiscal, representacao_percentual`. Números vão como texto com ponto (`"0,65"` vira `"0.65"`); ids são conferidos nas listas do `/edit`; a soma dos percentuais precisa continuar 100. A simulação mostra o diff e os alertas que sobram. Na execução: backup `backup_plano_<base>_<id>_<data>.json` em `HUBSOFT_EXPORT_DIR`, PUT, releitura e diff real. Muda só as **próximas** notas/faturas.
-- **Limitação da v0.14:** o corpo do PUT ainda não foi capturado na tela do Hubsoft, então `confirmar=true` é recusado e nada é enviado. Use o diff da simulação para alterar pela tela até a confirmação.
+- **Gravação (v0.16):** igual à tela (`ServicoController`): lê `GET {id}/edit`, aplica a alteração no item (ao mudar um `id_*`, troca também o objeto aninhado pela opção do `/edit`; `null` limpa os dois), salva o backup e envia `PUT {id}` com o objeto `servico` puro (sem chaves `$$`). Depois relê e compara o plano inteiro (ignorando `data_atualizacao`, `display`, `*_br`, `*_timestamp`, `pivot`, a ordem dos itens e os objetos aninhados dos itens). Se algo além do pedido mudou, ou o pedido não foi aplicado: **"gravação divergente"**, com o diff e o backup; nada é corrigido sozinho e nada é repetido.
+- **Lote** (`hubsoft_plano_composicao_editar_lote`): `itens` ou `usar_auditoria: {regra, ids_servico?}` (regras 1–7). Simula plano a plano; para gravar exige `confirmar=true` e `confirmar_planos` igual ao número de planos da chamada. Grava em sequência (`pausa_ms`, padrão 500), até `max_planos` (padrão 25) e ~50 s por chamada; para no primeiro erro ou divergência e devolve `retomar_a_partir_de`. Relatório `lote_<base>_<data>.csv`.
+- **Restaurar** (`hubsoft_plano_restaurar_backup`): só backups da mesma base e da pasta `HUBSOFT_EXPORT_DIR`; simula o diff atual → backup e, com `confirmar=true`, grava pelo mesmo fluxo (com novo backup do estado atual).
 
 ## Configuração
 

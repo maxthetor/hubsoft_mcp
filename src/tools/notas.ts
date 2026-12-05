@@ -315,7 +315,7 @@ export function registerNotas(server: McpServer, hs: HubsoftClient) {
           for (const n of r?.nfses ?? []) out.nfse.push(resumoNota(n, "nfse"));
           for (const n of r?.nfcoms ?? []) out.nfcom.push(resumoNota(n, "nfcom"));
         }
-        return ok({ cliente, periodo: `${blocos[0][0]} a ${fim}`, ...out, observacao: "A API oficial só devolve notas já autorizadas/normais." }, max);
+        return ok({ cliente, periodo: `${blocos[0][0]} a ${fim}`, ...out, observacao: "Só aparecem notas autorizadas/normais (API oficial). Notas pendentes, em preparação, em transmissão, rejeitadas ou em timeout NÃO aparecem: use hubsoft_notas_listar com tipo_data=data_cadastro (e status) ou hubsoft_consulta_tela em cliente/nota_fiscal/<modelo>/cliente/<id_cliente>/<início>/<fim>." }, max);
       } catch (e) {
         return fail(e);
       }
@@ -427,7 +427,14 @@ export function registerNotas(server: McpServer, hs: HubsoftClient) {
         if (!m.enviaSelecionadas)
           avisos.push(`${m.nome}: a tela não envia a lista escolhida; o servidor refaz a seleção pelos filtros e descarta as ${sel.ignoradas.length} cobrança(s) em cobrancas_ignorar.`);
 
-        const requisicao = { metodo: "POST", url: `${hs.config.baseUrl}${INTERNO}/${m.emitir}`, cobrancas_enviadas: m.enviaSelecionadas ? sel.selecionadas.length : 0, cobrancas_ignoradas: sel.ignoradas.length };
+        const requisicao = {
+          metodo: "POST",
+          url: `${hs.config.baseUrl}${INTERNO}/${m.emitir}`,
+          ...(m.enviaSelecionadas
+            ? { cobrancas_enviadas: sel.selecionadas.length }
+            : { selecao_feita_pelo_servidor: `${sel.selecionadas.length} cobrança(s) pelos filtros (a lista não vai no corpo)` }),
+          cobrancas_ignoradas: sel.ignoradas.length,
+        };
         const resumo = {
           modelo: m.nome,
           empresa: emp.valor ? (emp.valor.display ?? emp.valor.nome_razaosocial) : null,

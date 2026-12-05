@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.15.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.16.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __defProp = Object.defineProperty;
@@ -5079,7 +5079,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve3) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -5089,7 +5089,7 @@ function isRecursive(inst, stack, resolve2) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve2);
+      const answer = isRecursive(child, stack, resolve3);
       if (answer > result)
         result = answer;
     }
@@ -5100,7 +5100,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -5164,7 +5164,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve3 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -20008,23 +20008,23 @@ O token fica salvo; este c\xF3digo n\xE3o ser\xE1 pedido de novo.`;
   return { titulo, msg };
 }
 function executar(cmd, args, env2, shell = false, ocultar = true) {
-  return new Promise((resolve2) => {
+  return new Promise((resolve3) => {
     let out2 = "";
     let p;
     try {
       p = spawn(cmd, args, { env: { ...process.env, ...env2 }, windowsHide: ocultar, shell, stdio: ["ignore", "pipe", "ignore"] });
     } catch {
-      return resolve2({ code: -1, out: "" });
+      return resolve3({ code: -1, out: "" });
     }
     const t = setTimeout(() => p.kill(), TEMPO_LIMITE_MS);
     p.stdout.on("data", (d) => out2 += d);
     p.on("error", () => {
       clearTimeout(t);
-      resolve2({ code: -1, out: "" });
+      resolve3({ code: -1, out: "" });
     });
     p.on("close", (code) => {
       clearTimeout(t);
-      resolve2({ code, out: out2 });
+      resolve3({ code, out: out2 });
     });
   });
 }
@@ -23177,10 +23177,9 @@ function registerEquipamento(server, hs) {
 }
 
 // src/tools/planos.ts
-import { mkdirSync as mkdirSync4, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join5 } from "node:path";
+import { mkdirSync as mkdirSync4, readFileSync as readFileSync5, writeFileSync as writeFileSync3 } from "node:fs";
+import { basename as basename2, join as join5, resolve as resolve2, sep } from "node:path";
 var ROTA_PLANO = "/api/v1/configuracao/geral/servico";
-var PUT_FORMATO_CONFIRMADO = false;
 var AVISO_ROTA = "Rota interna do Hubsoft, n\xE3o documentada (fora de /api/v1/integracao): pode mudar sem aviso.";
 var AVISO_EFEITO = "Alterar a composi\xE7\xE3o muda s\xF3 as PR\xD3XIMAS faturas/notas deste plano; notas e faturas j\xE1 emitidas n\xE3o mudam.";
 var COD = { NFCOM: "62", NFSE: "iss", FATURA_SERVICOS: "0", NFE: "55" };
@@ -23356,7 +23355,8 @@ var REGRAS = {
   5: "Item fora da NFCom sem CBS",
   6: "Loca\xE7\xE3o com servi\xE7o NFS-e 1.07",
   7: "Soma dos percentuais \u2260 100",
-  8: "PIS/COFINS diferentes para o mesmo tipo de item"
+  8: "PIS/COFINS diferentes para o mesmo tipo de item",
+  9: "Servi\xE7o NFS-e sem cIndOp ou com consumidor final incompat\xEDvel"
 };
 var ehNfcom = (i) => codigoDoc(i) === COD.NFCOM;
 var prefixoServico = (i) => {
@@ -23375,7 +23375,7 @@ function tipoItem(i) {
   if (ehNfcom(i) || /\b(scm|internet|banda larga)\b/i.test(t)) return "internet";
   return "outro";
 }
-function auditarPlano(plano) {
+function auditarPlano(plano, opts = {}) {
   const alertas = [];
   const base = { id_servico: plano?.id_servico ?? null, plano: plano?.descricao ?? plano?.nome ?? null };
   const add = (i, regra, problema, sugestao) => alertas.push({ ...base, id_composicao: i?.id_composicao ?? null, item: i ? i.descricao_nota_fiscal ?? i.descricao ?? null : null, regra, problema, sugestao });
@@ -23397,8 +23397,34 @@ function auditarPlano(plano) {
       add(i, 3, `Item com ${temIcms ? "ICMS" : "ISS"} e base IBS/CBS = valor_original.`, "Usar tipo_bc_ibs_cbs = valor_original_menos_outros_impostos (LC 214, art. 12, \xA72\xBA: ICMS/ISS fora da base).");
     if (doc === COD.FATURA_SERVICOS)
       add(i, 4, "Documento = Fatura de Servi\xE7os (nota de d\xE9bito, sem DF-e).", "A partir de 2027 a opera\xE7\xE3o precisa de DF-e com CBS (LC 214, art. 60): avaliar NFS-e ou NFCom.");
-    if (!ehNfcom(i) && !i.incluir_nfcom && (i.percentual_cbs === null || i.percentual_cbs === void 0 || i.percentual_cbs === ""))
-      add(i, 5, `Item fora da NFCom (${docDisplay(i) ?? "sem documento"}) sem percentual_cbs.`, "Configurar CBS/IBS (al\xEDquotas, CST e cClassTrib) neste item.");
+    const vazio = (v) => v === null || v === void 0 || v === "";
+    if (!ehNfcom(i) && !i.incluir_nfcom) {
+      if (doc === COD.NFSE) {
+        const s = i.servico_nfse;
+        if (!s) add(i, 5, "Item NFS-e sem servi\xE7o NFS-e vinculado.", "Vincular um servi\xE7o NFS-e com CBS/IBS, CST e cClassTrib configurados.");
+        else {
+          const faltam = [];
+          if ("aliquota_cbs" in s && vazio(s.aliquota_cbs)) faltam.push("al\xEDquota CBS");
+          if (["id_cst_ibs_cbs", "cst_ibs_cbs", "codigo_cst_ibs_cbs"].some((k) => k in s) && ["id_cst_ibs_cbs", "cst_ibs_cbs", "codigo_cst_ibs_cbs"].every((k) => vazio(s[k]))) faltam.push("CST IBS/CBS");
+          if (["id_cclass_tributacao", "cclass_tributacao", "codigo_cclass_tributacao"].some((k) => k in s) && ["id_cclass_tributacao", "cclass_tributacao", "codigo_cclass_tributacao"].every((k) => vazio(s[k]))) faltam.push("cClassTrib");
+          if (faltam.length)
+            add(i, 5, `Servi\xE7o NFS-e ${s.codigo ?? ""} ${s.descricao ?? ""} sem ${faltam.join(", ")}.`.replace(/\s+/g, " "), "Configurar no servi\xE7o NFS-e (Configura\xE7\xE3o \u203A Fiscal \u203A Servi\xE7o NFS-e).");
+        }
+      } else if (doc === COD.NFE) {
+        if (vazio(i.percentual_cbs))
+          add(i, 5, "Item NF-e 55: a composi\xE7\xE3o n\xE3o traz IBS/CBS.", "Conferir IBS/CBS no produto/regra fiscal da NF-e da empresa emitente (n\xE3o neste item).");
+      } else if (vazio(i.percentual_cbs)) {
+        add(i, 5, `Item fora da NFCom (${docDisplay(i) ?? "sem documento"}) sem percentual_cbs.`, "Configurar CBS/IBS (al\xEDquotas, CST e cClassTrib) neste item.");
+      }
+    }
+    if (doc === COD.NFSE && i.servico_nfse) {
+      const s = i.servico_nfse;
+      if ("codigo_indicador_operacao_consumo" in s && vazio(s.codigo_indicador_operacao_consumo))
+        add(i, 9, `Servi\xE7o NFS-e ${s.codigo ?? ""} ${s.descricao ?? ""} sem c\xF3digo indicador da opera\xE7\xE3o de consumo (cIndOp).`.replace(/\s+/g, " "), "Preencher o cIndOp no servi\xE7o NFS-e.");
+      const cf = s.consumidor_final;
+      if (opts.tipoBase === "pj" && (cf === "1" || cf === 1 || cf === true))
+        add(i, 9, `Servi\xE7o NFS-e ${s.codigo ?? ""} ${s.descricao ?? ""} com consumidor final fixo = 1 numa base PJ.`.replace(/\s+/g, " "), "Revisar o campo consumidor final do servi\xE7o NFS-e para tomadores PJ.");
+    }
     if (LOCACAO.test(textoItem(i)) && /^1\.07/.test(String(nfse?.codigo ?? "")))
       add(i, 6, `Loca\xE7\xE3o usando servi\xE7o NFS-e ${nfse?.codigo} (${nfse?.descricao ?? "suporte t\xE9cnico"}, com ISS).`, "Usar o servi\xE7o NFS-e 990101 LOCA\xC7\xC3O (ISS 0); confira o id em hubsoft_plano_opcoes.");
   }
@@ -23438,6 +23464,35 @@ function auditarEntrePlanos(planos) {
         });
   }
   return alertas;
+}
+function acharArrayCom(o, chave2, nivel = 0) {
+  if (!o || typeof o !== "object" || nivel > 3) return void 0;
+  if (Array.isArray(o)) return o.length && o[0] && typeof o[0] === "object" && chave2 in o[0] ? o : void 0;
+  for (const v of Object.values(o)) {
+    const a = acharArrayCom(v, chave2, nivel + 1);
+    if (a) return a;
+  }
+  return void 0;
+}
+async function enriquecerServicosNfse(hs, planos) {
+  const precisa = planos.some((p) => composicao(p).some((i) => codigoDoc(i) === COD.NFSE && (i.id_servico_nfse ?? i.servico_nfse)));
+  if (!precisa) return void 0;
+  const r = await obterInterno(hs, "/api/v1/configuracao/fiscal/servico_nfse");
+  const lista = r.ok ? acharArrayCom(r.body, "id_servico_nfse") : void 0;
+  if (!lista) return `N\xE3o foi poss\xEDvel ler os servi\xE7os NFS-e (configuracao/fiscal/servico_nfse, HTTP ${r.status}); as regras 5 e 9 usam s\xF3 o que vem no plano.`;
+  const mapa = new Map(lista.map((x) => [Number(x.id_servico_nfse), x]));
+  for (const p of planos)
+    for (const i of composicao(p)) {
+      const id = Number(i.id_servico_nfse ?? i.servico_nfse?.id_servico_nfse);
+      if (codigoDoc(i) === COD.NFSE && mapa.has(id)) i.servico_nfse = { ...i.servico_nfse ?? {}, ...mapa.get(id) };
+    }
+  return void 0;
+}
+function tipoDaBase(hs) {
+  const t = `${hs.config.nome} ${hs.config.descricao ?? ""}`;
+  if (/(^|[_\s-])pj([_\s-]|$)|jur[ií]dic|empresa/i.test(t)) return "pj";
+  if (/(^|[_\s-])pf([_\s-]|$)|f[ií]sic/i.test(t)) return "pf";
+  return "misto";
 }
 async function idsPlanosAtivos(hs) {
   const body = await hs.get(`${API}/configuracao/servico`);
@@ -23491,13 +23546,24 @@ function normalizarNumero(v) {
   return String(Math.round(n * 1e4) / 1e4);
 }
 function montarCorpoPut(plano) {
+  if (Array.isArray(plano)) return plano.map(montarCorpoPut);
+  if (plano && typeof plano === "object")
+    return Object.fromEntries(Object.entries(plano).filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, montarCorpoPut(v)]));
   return plano;
 }
 function salvarBackup(hs, id, plano) {
   mkdirSync4(hs.config.exportDir, { recursive: true });
-  const arquivo = join5(hs.config.exportDir, `backup_plano_${hs.config.nome}_${id}_${carimbo()}.json`);
-  writeFileSync3(arquivo, JSON.stringify(plano, null, 2), { encoding: "utf8", flag: "wx", mode: 384 });
-  return arquivo;
+  const nome = `backup_plano_${hs.config.nome}_${id}_${carimbo()}`;
+  for (let n = 1; n < 100; n++) {
+    const arquivo = join5(hs.config.exportDir, `${nome}${n > 1 ? `_${n}` : ""}.json`);
+    try {
+      writeFileSync3(arquivo, JSON.stringify(plano, null, 2), { encoding: "utf8", flag: "wx", mode: 384 });
+      return arquivo;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+  }
+  throw new Error(`N\xE3o foi poss\xEDvel criar o backup ${nome} em ${hs.config.exportDir}.`);
 }
 function registerPlanos(server, hs) {
   const READ3 = { readOnlyHint: true, openWorldHint: true };
@@ -23517,6 +23583,7 @@ function registerPlanos(server, hs) {
       try {
         const r = await lerPlano(hs, id_servico);
         if (!r.plano) return responder(hs, { encontrado: false, ...r, aviso: AVISO_ROTA }, true);
+        const avisoNfse = await enriquecerServicosNfse(hs, [r.plano]);
         const itens = composicao(r.plano);
         const soma2 = itens.reduce((s, i) => s + (num3(i.representacao_percentual) ?? 0), 0);
         return responder(hs, {
@@ -23524,8 +23591,9 @@ function registerPlanos(server, hs) {
           soma_percentuais: Math.round(soma2 * 100) / 100,
           composicao: itens.map(resumoItem),
           ...completo ? { composicao_bruta: itens } : {},
-          alertas_fiscais: auditarPlano(r.plano).map(({ regra, id_composicao, problema, sugestao }) => ({ regra, id_composicao, problema, sugestao })),
-          aviso: AVISO_ROTA
+          alertas_fiscais: auditarPlano(r.plano, { tipoBase: tipoDaBase(hs) }).map(({ regra, id_composicao, problema, sugestao }) => ({ regra, id_composicao, problema, sugestao })),
+          aviso: AVISO_ROTA,
+          ...avisoNfse ? { aviso_nfse: avisoNfse } : {}
         });
       } catch (e) {
         return fail(e);
@@ -23569,16 +23637,17 @@ function registerPlanos(server, hs) {
     "hubsoft_plano_auditar_fiscal",
     {
       title: "Auditar composi\xE7\xE3o fiscal dos planos",
-      description: "Somente leitura; nunca altera nada. Confere a composi\xE7\xE3o fiscal de planos e aponta: (1) PIS/COFINS invertidos na NFCom; (2) base PIS/COFINS sem excluir ICMS; (3) base IBS/CBS com ICMS/ISS dentro (LC 214 art. 12 \xA72\xBA); (4) Fatura de Servi\xE7os sem DF-e (2027, LC 214 art. 60); (5) item fora da NFCom sem CBS; (6) loca\xE7\xE3o com servi\xE7o NFS-e 1.07; (7) percentuais que n\xE3o somam 100; (8) mesmo tipo de item com PIS/COFINS diferentes entre planos. Sem `ids_servico`, audita todos os planos ativos (lista de configuracao/servico) e grava um CSV com os alertas em HUBSOFT_EXPORT_DIR. Para no prazo de ~50 s e devolve `retomar_a_partir_de`. Exige uma \xFAnica base em `servidor`.",
+      description: "Somente leitura; nunca altera nada. Confere a composi\xE7\xE3o fiscal de planos e aponta: (1) PIS/COFINS invertidos na NFCom; (2) base PIS/COFINS sem excluir ICMS; (3) base IBS/CBS com ICMS/ISS dentro (LC 214 art. 12 \xA72\xBA); (4) Fatura de Servi\xE7os sem DF-e (2027, LC 214 art. 60); (5) item fora da NFCom sem CBS; (6) loca\xE7\xE3o com servi\xE7o NFS-e 1.07; (7) percentuais que n\xE3o somam 100; (8) mesmo tipo de item com PIS/COFINS diferentes entre planos; (9) servi\xE7o NFS-e sem cIndOp ou com consumidor final 1 em base PJ. Na NFS-e, a CBS \xE9 conferida no servi\xE7o NFS-e vinculado. Sem `ids_servico`, audita todos os planos ativos (lista de configuracao/servico) e grava um CSV com os alertas em HUBSOFT_EXPORT_DIR. Para no prazo de ~50 s e devolve `retomar_a_partir_de`. Exige uma \xFAnica base em `servidor`.",
       inputSchema: {
         ids_servico: external_exports.array(external_exports.number().int().positive()).max(500).optional().describe("Planos a auditar. Vazio = todos os ativos."),
         a_partir_de: external_exports.number().int().min(0).optional().describe("\xCDndice para retomar uma auditoria interrompida (valor de retomar_a_partir_de)."),
-        regras: external_exports.array(external_exports.number().int().min(1).max(8)).optional().describe("S\xF3 estas regras (1 a 8). Padr\xE3o: todas."),
+        regras: external_exports.array(external_exports.number().int().min(1).max(9)).optional().describe("S\xF3 estas regras (1 a 9). Padr\xE3o: todas."),
+        tipo_base: external_exports.enum(["pf", "pj", "misto"]).optional().describe("Para a regra 9 (consumidor final). Padr\xE3o: deduzido do nome/descri\xE7\xE3o da base."),
         detalhar: external_exports.boolean().optional().describe("Lista cada alerta na resposta. Padr\xE3o: s\xF3 com at\xE9 5 planos; acima disso, contagem por plano e detalhes no CSV.")
       },
       annotations: READ3
     },
-    async ({ ids_servico, a_partir_de, regras, detalhar }) => {
+    async ({ ids_servico, a_partir_de, regras, detalhar, tipo_base }) => {
       try {
         const inicio = Date.now();
         const prazo = inicio + Number(process.env.HUBSOFT_PLANOS_PRAZO_MS ?? 5e4);
@@ -23601,7 +23670,9 @@ function registerPlanos(server, hs) {
         }
         const interrompida = i < ids.length;
         const filtro = regras?.length ? new Set(regras) : void 0;
-        let alertas = [...planos.flatMap(auditarPlano), ...auditarEntrePlanos(planos)];
+        const avisoNfse = await enriquecerServicosNfse(hs, planos);
+        const tipoBase = tipo_base ?? tipoDaBase(hs);
+        let alertas = [...planos.flatMap((p) => auditarPlano(p, { tipoBase })), ...auditarEntrePlanos(planos)];
         if (filtro) alertas = alertas.filter((a) => filtro.has(a.regra));
         alertas.sort((a, b) => (a.id_servico ?? 0) - (b.id_servico ?? 0) || a.regra - b.regra);
         const porRegra = Object.fromEntries(
@@ -23648,6 +23719,8 @@ function registerPlanos(server, hs) {
           ...falhas.length ? { falhas } : {},
           ...interrompida ? { interrompida: true, retomar_a_partir_de: i, observacao: "A regra 8 s\xF3 compara os planos lidos nesta chamada." } : {},
           tempo_s: Math.round((Date.now() - inicio) / 100) / 10,
+          tipo_base: tipoBase,
+          ...avisoNfse ? { aviso_nfse: avisoNfse } : {},
           aviso: `${AVISO_ROTA} As sugest\xF5es s\xE3o pontos de revis\xE3o: decis\xF5es tribut\xE1rias s\xE3o validadas pela contabilidade.`
         });
       } catch (e) {
@@ -23656,128 +23729,364 @@ function registerPlanos(server, hs) {
     }
   );
   if (hs.config.readOnly) return;
+  registerEscritaPlanos(server, hs);
+}
+function resumoBruto(item) {
+  if (!item) return {};
+  return Object.fromEntries(Object.keys(ALTERACOES.shape).map((k) => [k, item[k] ?? null]));
+}
+async function lerEdit(hs, id) {
+  const r = await obterInterno(hs, `${ROTA_PLANO}/${id}/edit`);
+  const servico = r.ok ? extrairPlano(r.body) : void 0;
+  return {
+    http_status: r.status,
+    servico,
+    listas: r.ok ? listasDoEdit(r.body) : void 0,
+    ...r.ok && servico ? {} : { resposta: r.body, dica: dicaPermissao(r.status), retry_after: r.retryAfter }
+  };
+}
+function aplicarAlteracoes(servico, listas, ids, alteracoes) {
+  const depois = structuredClone(servico);
+  const bloqueios = [];
+  const avisos = [];
+  const mudancas = [];
+  for (const idc of ids) {
+    const item = composicao(depois).find((i) => Number(i?.id_composicao) === idc);
+    if (!item) {
+      bloqueios.push(`O item id_composicao=${idc} n\xE3o pertence ao plano ${servico?.id_servico}.`);
+      continue;
+    }
+    const antesItem = structuredClone(item);
+    for (const [k, v] of Object.entries(alteracoes)) {
+      if (v === void 0) continue;
+      try {
+        item[k] = NUMERICOS.has(k) ? normalizarNumero(v) : v;
+      } catch (e) {
+        bloqueios.push(`${k}: ${e.message}`);
+        continue;
+      }
+      if (NUMERICOS.has(k)) {
+        const n = num3(item[k]);
+        if (n !== null && (n < 0 || n > 100)) bloqueios.push(`${k} = ${item[k]} fora de 0 a 100.`);
+      }
+      const obj = OBJETO_DO_ID[k];
+      if (IDS.has(k) && obj) {
+        if (v === null) item[obj] = null;
+        else {
+          const l = listas ? acharLista(listas, k) : void 0;
+          const op = l?.itens.find((o) => Number(idDe(o)) === Number(v));
+          if (!l) bloqueios.push(`${k}=${v}: lista de op\xE7\xF5es n\xE3o identificada no /edit; sem ela n\xE3o d\xE1 para atualizar o objeto ${obj} como a tela faz.`);
+          else if (!op) bloqueios.push(`${k}=${v} n\xE3o existe em ${l.chave} (veja hubsoft_plano_opcoes).`);
+          else item[obj] = structuredClone(op);
+        }
+      }
+    }
+    const d = diff(resumoBruto(antesItem), resumoBruto(item));
+    if (d.length) mudancas.push({ id_composicao: idc, item: item.descricao_nota_fiscal ?? item.descricao ?? null, diff: d });
+  }
+  if ("representacao_percentual" in alteracoes) {
+    const soma2 = composicao(depois).reduce((s, i) => s + (num3(i.representacao_percentual) ?? 0), 0);
+    if (Math.abs(soma2 - 100) > 0.01) bloqueios.push(`Com a altera\xE7\xE3o, a soma de representacao_percentual fica ${Math.round(soma2 * 100) / 100} (precisa ser 100).`);
+  }
+  if (!mudancas.length && !bloqueios.length) bloqueios.push("Nada muda: os valores pedidos j\xE1 s\xE3o os atuais.");
+  return { depois, bloqueios, avisos, mudancas };
+}
+var VOLATIL = /^(\$|data_atualizacao$|updated_at$|data_alteracao$|display$|pivot$)|(_br|_timestamp|_formatado)$/;
+var NUMERO = /^-?\d+(\.\d+)?$/;
+function normalizarPlano(o, chave2 = "", dentroDeItem = false) {
+  if (Array.isArray(o)) {
+    const lista = chave2 === "servico_composicao" ? [...o].sort((x, y) => Number(x?.id_composicao ?? 0) - Number(y?.id_composicao ?? 0)) : o;
+    return lista.map((x) => normalizarPlano(x, chave2, chave2 === "servico_composicao"));
+  }
+  if (o && typeof o === "object") {
+    const out2 = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (VOLATIL.test(k)) continue;
+      if (dentroDeItem && v && typeof v === "object") continue;
+      out2[k] = normalizarPlano(v, k, false);
+    }
+    return out2;
+  }
+  if (typeof o === "string" && NUMERO.test(o.trim())) return Number(o);
+  return o;
+}
+async function gravarPlano(hs, id, original, alterado, registro) {
+  const backup = salvarBackup(hs, id, original);
+  await vez(hs.config.baseUrl);
+  const r = await hs.raw("PUT", `${ROTA_PLANO}/${id}`, { body: montarCorpoPut(alterado) });
+  if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
+  const g = { sucesso: r.ok && r.body?.status !== "error", http_status: r.status, resposta: r.body, backup, ...r.status === 429 ? { retry_after: r.retryAfter } : {} };
+  if (g.sucesso) {
+    const relido = await lerEdit(hs, id);
+    if (!relido.servico) {
+      g.divergencias = [{ campo: "*", motivo: `n\xE3o foi poss\xEDvel reler o plano (HTTP ${relido.http_status})` }];
+    } else {
+      const esperado = diff(normalizarPlano(original), normalizarPlano(alterado));
+      const real = diff(normalizarPlano(original), normalizarPlano(relido.servico));
+      const esp = new Map(esperado.map((d) => [d.campo, d.depois]));
+      const div = [];
+      for (const d of real) {
+        if (!esp.has(d.campo)) div.push({ campo: d.campo, motivo: "mudou sem ser pedido", antes: d.antes, depois: d.depois });
+        else if (JSON.stringify(esp.get(d.campo)) !== JSON.stringify(d.depois)) div.push({ campo: d.campo, motivo: "valor diferente do pedido", esperado: esp.get(d.campo), depois: d.depois });
+      }
+      for (const [campo, valor] of esp) if (!real.some((d) => d.campo === campo)) div.push({ campo, motivo: "n\xE3o foi aplicado", esperado: valor });
+      g.diff_real = real;
+      g.divergencias = div;
+      g.relido = relido.servico;
+    }
+  }
+  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: r.body, backup, diff: g.diff_real, divergencias: g.divergencias });
+  return g;
+}
+var resultadoGravacao = (g) => ({
+  http_status: g.http_status,
+  sucesso: g.sucesso,
+  resposta: g.resposta,
+  ...g.retry_after ? { retry_after: g.retry_after, observacao: "N\xE3o foi repetido." } : {}
+});
+function registerEscritaPlanos(server, hs) {
+  const idServico = external_exports.number().int().positive().describe("id_servico do plano.");
+  const avisosPadrao = [AVISO_ROTA, AVISO_EFEITO];
   server.registerTool(
     "hubsoft_plano_composicao_editar",
     {
       title: "Editar composi\xE7\xE3o fiscal de um item do plano",
-      description: "ESCRITA. Altera campos FISCAIS de UM item (id_composicao) de UM plano, pela rota interna PUT /api/v1/configuracao/geral/servico/{id} (n\xE3o documentada). S\xF3 aceita a lista branca de campos fiscais. Valida ids contra as listas do /edit, percentuais (soma 100) e n\xFAmeros (texto com ponto). confirmar=false (padr\xE3o) devolve o diff antes \u2192 depois sem enviar nada; confirmar=true salva um backup JSON do plano em HUBSOFT_EXPORT_DIR, envia e rel\xEA. " + (PUT_FORMATO_CONFIRMADO ? "" : "NESTA VERS\xC3O O FORMATO DO PUT AINDA N\xC3O FOI CONFIRMADO: a ferramenta s\xF3 simula. ") + "Muda s\xF3 as pr\xF3ximas notas/faturas. Exige uma \xFAnica base em `servidor`. Fluxo: hubsoft_plano_ler \u2192 simular \u2192 OK expl\xEDcito do usu\xE1rio (e da contabilidade em decis\xF5es tribut\xE1rias) \u2192 confirmar=true.",
+      description: "ESCRITA. Altera campos FISCAIS de UM item (id_composicao) de UM plano, pela rota interna da tela: l\xEA GET configuracao/geral/servico/{id}/edit, aplica a lista branca de campos (ao mudar um id_*, atualiza tamb\xE9m o objeto aninhado com a op\xE7\xE3o do /edit) e grava com PUT configuracao/geral/servico/{id} (corpo = objeto servico puro, como a tela). confirmar=false (padr\xE3o): diff antes \u2192 depois, sem enviar. confirmar=true: backup JSON em HUBSOFT_EXPORT_DIR, PUT uma vez, releitura e confer\xEAncia de que S\xD3 o pedido mudou (sen\xE3o: 'grava\xE7\xE3o divergente' com o diff e o backup; restaure com hubsoft_plano_restaurar_backup). Muda s\xF3 as pr\xF3ximas notas/faturas. Exige uma \xFAnica base. Fluxo: hubsoft_plano_ler \u2192 simular \u2192 OK expl\xEDcito do usu\xE1rio (e da contabilidade em decis\xF5es tribut\xE1rias) \u2192 confirmar=true.",
       inputSchema: {
         id_servico: idServico,
         id_composicao: external_exports.number().int().positive().describe("id_composicao do item (veja hubsoft_plano_ler)."),
         alteracoes: ALTERACOES.describe("Somente os campos fiscais a mudar; qualquer outro campo \xE9 recusado."),
-        confirmar: external_exports.boolean().optional().describe("false (padr\xE3o) = s\xF3 simula. true = executa.")
+        confirmar: external_exports.boolean().optional().describe("false (padr\xE3o) = s\xF3 simula. true = grava.")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
     },
     async ({ id_servico, id_composicao, alteracoes, confirmar: confirmar2 }) => {
       try {
-        const campos = Object.keys(alteracoes ?? {});
-        if (!campos.length) return responder(hs, { erro: "Informe ao menos um campo em alteracoes." }, true);
-        const lido = await lerPlano(hs, id_servico);
-        if (!lido.plano) return responder(hs, { encontrado: false, ...lido, aviso: AVISO_ROTA }, true);
-        const antes = lido.plano;
-        const idx = composicao(antes).findIndex((i) => Number(i?.id_composicao) === id_composicao);
-        if (idx < 0) {
+        if (!Object.keys(alteracoes ?? {}).length) return responder(hs, { erro: "Informe ao menos um campo em alteracoes." }, true);
+        const lido = await lerEdit(hs, id_servico);
+        if (!lido.servico) return responder(hs, { encontrado: false, ...lido, aviso: AVISO_ROTA }, true);
+        const antes = lido.servico;
+        if (!composicao(antes).some((i) => Number(i?.id_composicao) === id_composicao)) {
           return responder(hs, {
             erro: `O item id_composicao=${id_composicao} n\xE3o pertence ao plano ${id_servico}.`,
             itens_do_plano: composicao(antes).map((i) => ({ id_composicao: i.id_composicao, descricao_nota_fiscal: i.descricao_nota_fiscal ?? i.descricao }))
           }, true);
         }
-        const depois = structuredClone(antes);
-        const item = depois.servico_composicao[idx];
-        const bloqueios = [];
-        const avisos = [AVISO_ROTA, AVISO_EFEITO];
-        for (const [k, v] of Object.entries(alteracoes)) {
-          try {
-            item[k] = NUMERICOS.has(k) ? normalizarNumero(v) : v;
-          } catch (e) {
-            bloqueios.push(`${k}: ${e.message}`);
-          }
-          if (IDS.has(k) && OBJETO_DO_ID[k] && OBJETO_DO_ID[k] in item) delete item[OBJETO_DO_ID[k]];
-        }
-        for (const k of NUMERICOS) {
-          if (!(k in alteracoes)) continue;
-          const n = num3(item[k]);
-          if (n !== null && (n < 0 || n > 100)) bloqueios.push(`${k} = ${item[k]} fora de 0 a 100.`);
-        }
-        const camposId = campos.filter((k) => IDS.has(k) && alteracoes[k] !== null);
-        if (camposId.length) {
-          const op = await lerOpcoes(hs, id_servico);
-          if (!op.listas) bloqueios.push(`N\xE3o foi poss\xEDvel ler as op\xE7\xF5es (/edit, HTTP ${op.http_status}) para validar ${camposId.join(", ")}.`);
-          else
-            for (const k of camposId) {
-              const l = acharLista(op.listas, k);
-              const v = alteracoes[k];
-              if (!l) avisos.push(`${k}=${v}: lista de op\xE7\xF5es n\xE3o identificada no /edit; id n\xE3o validado.`);
-              else if (!l.itens.some((o) => Number(idDe(o)) === Number(v))) bloqueios.push(`${k}=${v} n\xE3o existe em ${l.chave} (veja hubsoft_plano_opcoes).`);
-            }
-        }
-        const soma2 = composicao(depois).reduce((s, i) => s + (num3(i.representacao_percentual) ?? 0), 0);
-        if ("representacao_percentual" in alteracoes && Math.abs(soma2 - 100) > 0.01)
-          bloqueios.push(`Com a altera\xE7\xE3o, a soma de representacao_percentual fica ${Math.round(soma2 * 100) / 100} (precisa ser 100). Ajuste os outros itens em chamadas separadas antes, ou combine os valores.`);
-        const mudancas = diff(resumoBruto(antes.servico_composicao[idx]), resumoBruto(item));
-        const alertasDepois = auditarPlano(depois).filter((a) => a.id_composicao === id_composicao || a.id_composicao === null).map(({ regra, problema, sugestao }) => ({ regra, problema, sugestao }));
-        const requisicao = { metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id_servico}`, corpo: "plano inteiro com servico_composicao (formato a confirmar)" };
-        if (!mudancas.length) bloqueios.push("Nada muda: os valores pedidos j\xE1 s\xE3o os atuais.");
-        if (confirmar2 && !PUT_FORMATO_CONFIRMADO)
-          bloqueios.push("O formato do salvamento (PUT) ainda n\xE3o foi confirmado no DevTools; nesta vers\xE3o a ferramenta s\xF3 simula. Fa\xE7a a altera\xE7\xE3o pela tela do Hubsoft com base neste diff.");
-        if (!confirmar2 || bloqueios.length) {
+        const p = aplicarAlteracoes(antes, lido.listas, [id_composicao], alteracoes);
+        const itemAntes = composicao(antes).find((i) => Number(i.id_composicao) === id_composicao);
+        const itemDepois = composicao(p.depois).find((i) => Number(i.id_composicao) === id_composicao);
+        const alertasDepois = auditarPlano(p.depois).filter((a) => a.id_composicao === id_composicao || a.id_composicao === null).map(({ regra, problema, sugestao }) => ({ regra, problema, sugestao }));
+        const requisicao = { metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id_servico}`, corpo: "objeto servico do /edit com o item alterado" };
+        if (!confirmar2 || p.bloqueios.length) {
           return responder(hs, {
             modo: "simulacao",
             nada_foi_enviado: true,
-            ...bloqueios.length ? { bloqueado: bloqueios } : {},
+            ...p.bloqueios.length ? { bloqueado: p.bloqueios } : {},
             plano: resumoPlano(antes),
-            item_antes: resumoItem(antes.servico_composicao[idx]),
-            item_depois: resumoItem(item),
-            diff: mudancas,
+            item_antes: resumoItem(itemAntes),
+            item_depois: resumoItem(itemDepois),
+            diff: p.mudancas[0]?.diff ?? [],
             alertas_fiscais_depois: alertasDepois,
             requisicao_que_seria_enviada: requisicao,
-            avisos,
-            ...bloqueios.length ? {} : { para_executar: "Mostre o diff ao usu\xE1rio, obtenha o OK expl\xEDcito e repita com confirmar=true." }
-          }, Boolean(confirmar2 && bloqueios.length));
+            avisos: [...avisosPadrao, ...p.avisos],
+            ...p.bloqueios.length ? {} : { para_executar: "Mostre o diff ao usu\xE1rio, obtenha o OK expl\xEDcito e repita com confirmar=true." }
+          }, Boolean(confirmar2 && p.bloqueios.length));
         }
-        const backup = salvarBackup(hs, id_servico, antes);
-        await vez(hs.config.baseUrl);
-        const r = await hs.raw("PUT", `${ROTA_PLANO}/${id_servico}`, { body: montarCorpoPut(depois) });
-        const sucesso = r.ok && r.body?.status !== "error";
-        const relido = await lerPlano(hs, id_servico);
-        const itemReal = composicao(relido.plano).find((i) => Number(i?.id_composicao) === id_composicao);
-        const diffReal = diff(resumoBruto(antes.servico_composicao[idx]), resumoBruto(itemReal));
-        const naoAplicados = campos.filter((k) => String(itemReal?.[k] ?? "") !== String(item[k] ?? ""));
-        if (sucesso && naoAplicados.length)
-          avisos.push(`ATEN\xC7\xC3O: a releitura n\xE3o mostra ${naoAplicados.join(", ")} com o valor pedido. O formato do PUT pode estar diferente; confira na tela e, se preciso, restaure pelo backup.`);
-        const registro = {
-          ferramenta: "hubsoft_plano_composicao_editar",
-          metodo: "PUT",
-          url: requisicao.url,
-          id_servico,
-          id_composicao,
-          alteracoes,
-          http_status: r.status,
-          resposta: r.body,
-          backup,
-          diff: diffReal
-        };
-        auditar(hs, registro);
+        const g = await gravarPlano(hs, id_servico, antes, p.depois, { ferramenta: "hubsoft_plano_composicao_editar", id_composicao, alteracoes });
+        const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
+        const itemReal = g.relido ? composicao(g.relido).find((i) => Number(i.id_composicao) === id_composicao) : void 0;
         return responder(hs, {
           modo: "execucao",
-          resultado: { http_status: r.status, sucesso, resposta: r.body, ...r.status === 429 ? { retry_after: r.retryAfter, observacao: "N\xE3o foi repetido." } : {} },
-          backup,
-          diff: diffReal,
-          ...naoAplicados.length ? { nao_aplicados: naoAplicados } : {},
+          resultado: resultadoGravacao(g),
+          backup: g.backup,
+          ...divergente ? { erro: "Grava\xE7\xE3o divergente: o plano relido n\xE3o bate com o pedido. Nada foi corrigido automaticamente.", divergencias: g.divergencias } : {},
+          diff: itemReal ? diff(resumoBruto(itemAntes), resumoBruto(itemReal)) : g.diff_real,
           item_depois: itemReal ? resumoItem(itemReal) : null,
-          avisos,
-          ...registro.aviso_auditoria ? { aviso_auditoria: registro.aviso_auditoria } : {}
-        }, !sucesso || naoAplicados.length > 0);
+          alertas_fiscais_depois: g.relido ? auditarPlano(g.relido).filter((a) => a.id_composicao === id_composicao || a.id_composicao === null).map(({ regra, problema }) => ({ regra, problema })) : void 0,
+          ...g.sucesso ? {} : { observacao: "O Hubsoft recusou a grava\xE7\xE3o; nada foi repetido. O backup do estado anterior foi salvo mesmo assim." },
+          ...divergente || !g.sucesso ? { reverter: { ferramenta: "hubsoft_plano_restaurar_backup", argumentos: { servidor: hs.config.nome, arquivo: g.backup } } } : {},
+          avisos: avisosPadrao
+        }, !g.sucesso || divergente);
       } catch (e) {
         return fail(e);
       }
     }
   );
-}
-function resumoBruto(item) {
-  if (!item) return {};
-  return Object.fromEntries(Object.keys(ALTERACOES.shape).map((k) => [k, item[k] ?? null]));
+  server.registerTool(
+    "hubsoft_plano_composicao_editar_lote",
+    {
+      title: "Editar composi\xE7\xE3o fiscal em lote",
+      description: "ESCRITA EM MASSA. Aplica a MESMA altera\xE7\xE3o fiscal (lista branca) em v\xE1rios itens de v\xE1rios planos de UMA base: `itens` [{id_servico, id_composicao}] ou `usar_auditoria` {regra} para pegar os itens que a auditoria aponta (regras 1\u20137). Agrupa por plano (um PUT por plano). confirmar=false (padr\xE3o): diff plano a plano, nada enviado. confirmar=true (exige confirmar_planos = n\xBA de planos desta chamada): para cada plano, backup \u2192 PUT \u2192 releitura \u2192 confer\xEAncia, em sequ\xEAncia e com pausa; PARA no primeiro erro ou grava\xE7\xE3o divergente. At\xE9 max_planos (padr\xE3o 25) por chamada e ~50 s; devolve retomar_a_partir_de. Grava relat\xF3rio CSV lote_<base>_<data>.csv em HUBSOFT_EXPORT_DIR.",
+      inputSchema: {
+        itens: external_exports.array(external_exports.object({ id_servico: external_exports.number().int().positive(), id_composicao: external_exports.number().int().positive() })).max(1e3).optional(),
+        usar_auditoria: external_exports.object({
+          regra: external_exports.number().int().min(1).max(7),
+          ids_servico: external_exports.array(external_exports.number().int().positive()).max(500).optional().describe("Padr\xE3o: todos os planos ativos.")
+        }).optional(),
+        alteracoes: ALTERACOES.describe("A mesma altera\xE7\xE3o para todos os itens."),
+        confirmar: external_exports.boolean().optional(),
+        confirmar_planos: external_exports.number().int().min(1).optional().describe("Obrigat\xF3rio para gravar: quantos planos esta chamada vai gravar (valor da simula\xE7\xE3o)."),
+        max_planos: external_exports.number().int().min(1).max(200).optional().describe("Padr\xE3o 25."),
+        pausa_ms: external_exports.number().int().min(0).max(1e4).optional().describe("Pausa entre planos (padr\xE3o 500)."),
+        a_partir_de: external_exports.number().int().min(0).optional().describe("\xCDndice do plano para retomar (retomar_a_partir_de).")
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async (a) => {
+      try {
+        const inicio = Date.now();
+        const prazo = inicio + Number(process.env.HUBSOFT_PLANOS_PRAZO_MS ?? 5e4);
+        if (!Object.keys(a.alteracoes ?? {}).length) return responder(hs, { erro: "Informe ao menos um campo em alteracoes." }, true);
+        if (!a.itens?.length && !a.usar_auditoria) return responder(hs, { erro: "Informe itens ou usar_auditoria." }, true);
+        const porPlano = /* @__PURE__ */ new Map();
+        const add = (s, c) => porPlano.set(s, (porPlano.get(s) ?? /* @__PURE__ */ new Set()).add(c));
+        for (const x of a.itens ?? []) add(x.id_servico, x.id_composicao);
+        if (a.usar_auditoria) {
+          const ids = a.usar_auditoria.ids_servico?.length ? a.usar_auditoria.ids_servico : await idsPlanosAtivos(hs);
+          for (const id of ids) {
+            if (Date.now() >= prazo) return responder(hs, { erro: "Prazo esgotado montando a lista pela auditoria; use ids_servico menores ou itens." }, true);
+            const r = await lerPlano(hs, id);
+            if (!r.plano) continue;
+            for (const al of auditarPlano(r.plano)) if (al.regra === a.usar_auditoria.regra && al.id_composicao) add(id, al.id_composicao);
+          }
+        }
+        const planos = [...porPlano.keys()].sort((x, y) => x - y);
+        const desde = a.a_partir_de ?? 0;
+        const max = a.max_planos ?? 25;
+        const fatia = planos.slice(desde, desde + max);
+        const totalItens = [...porPlano.values()].reduce((s, v) => s + v.size, 0);
+        const base = { total_planos: planos.length, total_itens: totalItens, desta_chamada: { a_partir_de: desde, planos: fatia.length } };
+        if (!fatia.length) return responder(hs, { ...base, observacao: "Nada a fazer a partir deste \xEDndice." });
+        if (!a.confirmar) {
+          const sim = [];
+          let i2 = 0;
+          for (; i2 < fatia.length && Date.now() < prazo; i2++) {
+            const id = fatia[i2];
+            const lido = await lerEdit(hs, id);
+            if (!lido.servico) {
+              sim.push({ id_servico: id, erro: `HTTP ${lido.http_status}`, dica: lido.dica });
+              continue;
+            }
+            const p = aplicarAlteracoes(lido.servico, lido.listas, [...porPlano.get(id)], a.alteracoes);
+            sim.push({ id_servico: id, plano: lido.servico.descricao ?? null, itens: p.mudancas.map((m) => ({ id_composicao: m.id_composicao, item: m.item, diff: m.diff.map((d) => `${d.campo}: ${JSON.stringify(d.antes)} \u2192 ${JSON.stringify(d.depois)}`) })), ...p.bloqueios.length ? { bloqueado: p.bloqueios } : {} });
+          }
+          const bloqueados = sim.filter((x) => x.bloqueado || x.erro).length;
+          return responder(hs, {
+            modo: "simulacao",
+            nada_foi_enviado: true,
+            ...base,
+            planos_simulados: sim.length,
+            planos_com_bloqueio: bloqueados,
+            planos: sim,
+            ...i2 < fatia.length ? { simulacao_interrompida: true, observacao: "Prazo esgotado; simule com a_partir_de maior ou max_planos menor." } : {},
+            ...desde + fatia.length < planos.length ? { proxima_chamada_a_partir_de: desde + fatia.length } : {},
+            para_executar: bloqueados ? "H\xE1 planos com bloqueio: resolva ou remova-os da lista antes de gravar." : `Mostre o resumo ao usu\xE1rio; com OK expl\xEDcito, repita com confirmar=true, confirmar_planos=${fatia.length} e a_partir_de=${desde}.`,
+            avisos: avisosPadrao
+          });
+        }
+        if (a.confirmar_planos !== fatia.length)
+          return responder(hs, { modo: "execucao", nada_foi_enviado: true, bloqueado: [`confirmar_planos precisa ser ${fatia.length} (planos desta chamada a partir do \xEDndice ${desde}).`], ...base }, true);
+        const feitos = [];
+        const linhas = [];
+        let falhou;
+        let i = 0;
+        for (; i < fatia.length; i++) {
+          if (Date.now() >= prazo) break;
+          if (i > 0 && (a.pausa_ms ?? 500) > 0) await new Promise((r) => setTimeout(r, a.pausa_ms ?? 500));
+          const id = fatia[i];
+          const lido = await lerEdit(hs, id);
+          if (!lido.servico) {
+            falhou = { id_servico: id, motivo: `leitura falhou (HTTP ${lido.http_status})` };
+            break;
+          }
+          const ids = [...porPlano.get(id)];
+          const p = aplicarAlteracoes(lido.servico, lido.listas, ids, a.alteracoes);
+          if (p.bloqueios.length) {
+            falhou = { id_servico: id, plano: lido.servico.descricao, motivo: p.bloqueios.join(" ") };
+            break;
+          }
+          const g = await gravarPlano(hs, id, lido.servico, p.depois, { ferramenta: "hubsoft_plano_composicao_editar_lote", itens: ids, alteracoes: a.alteracoes });
+          const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
+          const status = !g.sucesso ? "erro" : divergente ? "divergente" : "ok";
+          for (const m of p.mudancas)
+            for (const d of m.diff)
+              linhas.push({ id_servico: id, plano: lido.servico.descricao, id_composicao: m.id_composicao, item: m.item, campo: d.campo, antes: d.antes, depois: d.depois, status, backup: g.backup });
+          if (status !== "ok") {
+            falhou = { id_servico: id, plano: lido.servico.descricao, motivo: status === "erro" ? "o Hubsoft recusou a grava\xE7\xE3o" : "grava\xE7\xE3o divergente", resultado: resultadoGravacao(g), divergencias: g.divergencias, backup: g.backup, reverter: { ferramenta: "hubsoft_plano_restaurar_backup", argumentos: { servidor: hs.config.nome, arquivo: g.backup } } };
+            break;
+          }
+          feitos.push({ id_servico: id, plano: lido.servico.descricao, itens: ids.length, backup: g.backup });
+        }
+        const proximo = desde + feitos.length;
+        let arquivo;
+        if (linhas.length)
+          arquivo = gravarCsv(hs.config.exportDir, "lote", hs.config.nome, ["id_servico", "plano", "id_composicao", "item", "campo", "antes", "depois", "status", "backup"], linhas);
+        return responder(hs, {
+          modo: "execucao",
+          ...base,
+          feitos: feitos.length,
+          planos_gravados: feitos,
+          ...falhou ? { falhou } : {},
+          pendentes: planos.length - proximo - (falhou ? 1 : 0),
+          ...proximo < planos.length ? { retomar_a_partir_de: falhou ? proximo + 1 : proximo, observacao: falhou ? "Parou no erro. Resolva o plano que falhou antes de retomar (o \xEDndice indicado pula ele)." : i < fatia.length ? "Prazo esgotado; retome deste \xEDndice." : "Fim desta chamada; retome deste \xEDndice." } : {},
+          ...arquivo ? { arquivo_csv: arquivo } : {},
+          tempo_s: Math.round((Date.now() - inicio) / 100) / 10,
+          avisos: avisosPadrao
+        }, Boolean(falhou));
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+  server.registerTool(
+    "hubsoft_plano_restaurar_backup",
+    {
+      title: "Restaurar plano a partir do backup",
+      description: "ESCRITA. Regrava um plano exatamente como estava num backup backup_plano_<base>_<id>_<data>.json de HUBSOFT_EXPORT_DIR (criado antes de cada grava\xE7\xE3o). confirmar=false (padr\xE3o): mostra o que mudaria (estado atual \u2192 backup). confirmar=true: faz backup do estado atual, PUT uma vez, rel\xEA e confere. S\xF3 aceita backups da mesma base. Exige uma \xFAnica base.",
+      inputSchema: {
+        arquivo: external_exports.string().describe("Caminho (ou s\xF3 o nome) do backup em HUBSOFT_EXPORT_DIR."),
+        confirmar: external_exports.boolean().optional()
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async ({ arquivo, confirmar: confirmar2 }) => {
+      try {
+        const dir = resolve2(hs.config.exportDir);
+        const caminho = resolve2(dir, arquivo.includes("/") || arquivo.includes("\\") ? arquivo : join5(dir, arquivo));
+        if (!caminho.startsWith(dir + sep)) return responder(hs, { erro: `O backup precisa estar em ${dir}.` }, true);
+        const m = basename2(caminho).match(/^backup_plano_(.+)_(\d+)_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d+)?\.json$/);
+        if (!m) return responder(hs, { erro: "Nome de arquivo fora do padr\xE3o backup_plano_<base>_<id>_<data>.json." }, true);
+        if (m[1] !== hs.config.nome) return responder(hs, { erro: `Este backup \xE9 da base ${m[1]}; o servidor escolhido \xE9 ${hs.config.nome}.` }, true);
+        const id = Number(m[2]);
+        let salvo;
+        try {
+          salvo = JSON.parse(readFileSync5(caminho, "utf8"));
+        } catch (e) {
+          return responder(hs, { erro: `N\xE3o foi poss\xEDvel ler o backup: ${e.message}` }, true);
+        }
+        if (Number(salvo?.id_servico) !== id) return responder(hs, { erro: `O conte\xFAdo do backup n\xE3o \xE9 do plano ${id}.` }, true);
+        const atual = await lerEdit(hs, id);
+        if (!atual.servico) return responder(hs, { ...atual, aviso: AVISO_ROTA }, true);
+        const mudancas = diff(normalizarPlano(atual.servico), normalizarPlano(salvo));
+        const resumo2 = { id_servico: id, plano: salvo.descricao ?? null, arquivo: caminho, campos_que_voltam: mudancas.length, diff: mudancas.slice(0, 200) };
+        if (!mudancas.length) return responder(hs, { ...resumo2, modo: "simulacao", nada_foi_enviado: true, observacao: "O plano j\xE1 est\xE1 igual ao backup." });
+        if (!confirmar2)
+          return responder(hs, { modo: "simulacao", nada_foi_enviado: true, ...resumo2, para_executar: "Mostre o diff ao usu\xE1rio; com OK expl\xEDcito, repita com confirmar=true.", avisos: avisosPadrao });
+        const g = await gravarPlano(hs, id, atual.servico, salvo, { ferramenta: "hubsoft_plano_restaurar_backup", arquivo: caminho });
+        const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
+        return responder(hs, {
+          modo: "execucao",
+          resultado: resultadoGravacao(g),
+          ...resumo2,
+          backup_do_estado_anterior: g.backup,
+          ...divergente ? { erro: "Grava\xE7\xE3o divergente: o plano relido n\xE3o bate com o backup.", divergencias: g.divergencias } : {},
+          avisos: avisosPadrao
+        }, !g.sucesso || divergente);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
 }
 
 // src/tools/notas.ts
@@ -24021,7 +24330,7 @@ function registerNotas(server, hs) {
           for (const n of r?.nfses ?? []) out2.nfse.push(resumoNota(n, "nfse"));
           for (const n of r?.nfcoms ?? []) out2.nfcom.push(resumoNota(n, "nfcom"));
         }
-        return ok({ cliente, periodo: `${blocos[0][0]} a ${fim}`, ...out2, observacao: "A API oficial s\xF3 devolve notas j\xE1 autorizadas/normais." }, max);
+        return ok({ cliente, periodo: `${blocos[0][0]} a ${fim}`, ...out2, observacao: "S\xF3 aparecem notas autorizadas/normais (API oficial). Notas pendentes, em prepara\xE7\xE3o, em transmiss\xE3o, rejeitadas ou em timeout N\xC3O aparecem: use hubsoft_notas_listar com tipo_data=data_cadastro (e status) ou hubsoft_consulta_tela em cliente/nota_fiscal/<modelo>/cliente/<id_cliente>/<in\xEDcio>/<fim>." }, max);
       } catch (e) {
         return fail(e);
       }
@@ -24117,7 +24426,12 @@ function registerNotas(server, hs) {
         }
         if (!m.enviaSelecionadas)
           avisos.push(`${m.nome}: a tela n\xE3o envia a lista escolhida; o servidor refaz a sele\xE7\xE3o pelos filtros e descarta as ${sel.ignoradas.length} cobran\xE7a(s) em cobrancas_ignorar.`);
-        const requisicao = { metodo: "POST", url: `${hs.config.baseUrl}${INTERNO}/${m.emitir}`, cobrancas_enviadas: m.enviaSelecionadas ? sel.selecionadas.length : 0, cobrancas_ignoradas: sel.ignoradas.length };
+        const requisicao = {
+          metodo: "POST",
+          url: `${hs.config.baseUrl}${INTERNO}/${m.emitir}`,
+          ...m.enviaSelecionadas ? { cobrancas_enviadas: sel.selecionadas.length } : { selecao_feita_pelo_servidor: `${sel.selecionadas.length} cobran\xE7a(s) pelos filtros (a lista n\xE3o vai no corpo)` },
+          cobrancas_ignoradas: sel.ignoradas.length
+        };
         const resumo2 = {
           modelo: m.nome,
           empresa: emp.valor ? emp.valor.display ?? emp.valor.nome_razaosocial : null,
@@ -24210,7 +24524,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.15.0";
+var VERSION = "0.16.0";
 
 // src/multi.ts
 function diagnosticoVariaveis() {
