@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.16.1 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.16.2 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __defProp = Object.defineProperty;
@@ -23810,12 +23810,30 @@ function normalizarPlano(o, chave2 = "", dentroDeItem = false) {
   if (typeof o === "string" && NUMERO.test(o.trim())) return Number(o);
   return o;
 }
+var IBS_CBS_LIMPOS = /* @__PURE__ */ new Set(["id_cst_tributacao_ibs_cbs", "cst_tributacao_ibs_cbs", "id_cclass_tributacao", "cclass_tributacao", "percentual_cbs", "percentual_ibs_uf", "percentual_ibs_mun"]);
+var zerado = (v) => v === null || v === void 0 || v === "" || v === 0;
+function classificarNormalizacao(d, original, ctx) {
+  if (/^servico_historico(\.|$)/.test(d.campo)) return "hist\xF3rico do plano (entrada nova)";
+  const mi = d.campo.match(/^servico_composicao\.(\d+)\.([a-z_]+)$/);
+  if (mi && IBS_CBS_LIMPOS.has(mi[2]) && zerado(d.depois)) {
+    const ordenados = [...composicao(original)].sort((x, y) => Number(x?.id_composicao ?? 0) - Number(y?.id_composicao ?? 0));
+    const item = ordenados[Number(mi[1])];
+    if (item && codigoDoc(item) !== COD.NFCOM && !item.incluir_nfcom && !(ctx.itensPedidos ?? []).includes(Number(item.id_composicao)))
+      return `IBS/CBS limpo em item que n\xE3o \xE9 NFCom (id_composicao ${item.id_composicao})`;
+  }
+  if (/^(servico_contrato\.\d+\.servico\.)?id_perfil_migracao_servico$/.test(d.campo) && zerado(d.depois) && !zerado(d.antes)) {
+    const perfis = ctx.listas?.perfis_migracao_servico;
+    if (Array.isArray(perfis) && !perfis.some((p) => Number(p?.id_perfil_migracao_servico ?? idDe(p)) === Number(d.antes)))
+      return `perfil de migra\xE7\xE3o ${d.antes} inexistente removido`;
+  }
+  return void 0;
+}
 function respostaCurta(b) {
   if (!b || typeof b !== "object") return b;
   const { status, msg, message, errors } = b;
   return { status, msg: msg ?? message, ...errors ? { errors } : {} };
 }
-async function gravarPlano(hs, id, original, alterado, registro) {
+async function gravarPlano(hs, id, original, alterado, registro, ctx = {}) {
   const backup = salvarBackup(hs, id, original);
   await vez(hs.config.baseUrl);
   const r = await hs.raw("PUT", `${ROTA_PLANO}/${id}`, { body: montarCorpoPut(alterado) });
@@ -23830,17 +23848,21 @@ async function gravarPlano(hs, id, original, alterado, registro) {
       const real = diff(normalizarPlano(original), normalizarPlano(relido.servico));
       const esp = new Map(esperado.map((d) => [d.campo, d.depois]));
       const div = [];
+      const norm = [];
       for (const d of real) {
-        if (!esp.has(d.campo)) div.push({ campo: d.campo, motivo: "mudou sem ser pedido", antes: d.antes, depois: d.depois });
+        const regra = esp.has(d.campo) ? void 0 : classificarNormalizacao(d, original, ctx);
+        if (regra) norm.push({ campo: d.campo, antes: d.antes, depois: d.depois, regra });
+        else if (!esp.has(d.campo)) div.push({ campo: d.campo, motivo: "mudou sem ser pedido", antes: d.antes, depois: d.depois });
         else if (JSON.stringify(esp.get(d.campo)) !== JSON.stringify(d.depois)) div.push({ campo: d.campo, motivo: "valor diferente do pedido", esperado: esp.get(d.campo), depois: d.depois });
       }
       for (const [campo, valor] of esp) if (!real.some((d) => d.campo === campo)) div.push({ campo, motivo: "n\xE3o foi aplicado", esperado: valor });
-      g.diff_real = real;
+      g.diff_real = real.filter((d) => !norm.some((n) => n.campo === d.campo));
       g.divergencias = div;
+      if (norm.length) g.normalizacoes = norm;
       g.relido = relido.servico;
     }
   }
-  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: respostaCurta(r.body), backup, diff: g.diff_real, divergencias: g.divergencias });
+  auditar(hs, { ...registro, metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_PLANO}/${id}`, id_servico: id, http_status: r.status, resposta: respostaCurta(r.body), backup, diff: g.diff_real, divergencias: g.divergencias, normalizado_pelo_hubsoft: g.normalizacoes });
   return g;
 }
 var resultadoGravacao = (g) => ({
@@ -23897,7 +23919,7 @@ function registerEscritaPlanos(server, hs) {
             ...p.bloqueios.length ? {} : { para_executar: "Mostre o diff ao usu\xE1rio, obtenha o OK expl\xEDcito e repita com confirmar=true." }
           }, Boolean(confirmar2 && p.bloqueios.length));
         }
-        const g = await gravarPlano(hs, id_servico, antes, p.depois, { ferramenta: "hubsoft_plano_composicao_editar", id_composicao, alteracoes });
+        const g = await gravarPlano(hs, id_servico, antes, p.depois, { ferramenta: "hubsoft_plano_composicao_editar", id_composicao, alteracoes }, { itensPedidos: [id_composicao], listas: lido.listas });
         const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
         const itemReal = g.relido ? composicao(g.relido).find((i) => Number(i.id_composicao) === id_composicao) : void 0;
         return responder(hs, {
@@ -23906,6 +23928,7 @@ function registerEscritaPlanos(server, hs) {
           backup: g.backup,
           ...divergente ? { erro: "Grava\xE7\xE3o divergente: o plano relido n\xE3o bate com o pedido. Nada foi corrigido automaticamente.", divergencias: g.divergencias } : {},
           diff: itemReal ? diff(resumoBruto(itemAntes), resumoBruto(itemReal)) : g.diff_real,
+          ...g.normalizacoes ? { normalizado_pelo_hubsoft: g.normalizacoes } : {},
           item_depois: itemReal ? resumoItem(itemReal) : null,
           alertas_fiscais_depois: g.relido ? auditarPlano(g.relido).filter((a) => a.id_composicao === id_composicao || a.id_composicao === null).map(({ regra, problema }) => ({ regra, problema })) : void 0,
           ...g.sucesso ? {} : { observacao: "O Hubsoft recusou a grava\xE7\xE3o; nada foi repetido. O backup do estado anterior foi salvo mesmo assim." },
@@ -24010,22 +24033,23 @@ function registerEscritaPlanos(server, hs) {
             falhou = { id_servico: id, plano: lido.servico.descricao, motivo: p.bloqueios.join(" ") };
             break;
           }
-          const g = await gravarPlano(hs, id, lido.servico, p.depois, { ferramenta: "hubsoft_plano_composicao_editar_lote", itens: ids, alteracoes: a.alteracoes });
+          const g = await gravarPlano(hs, id, lido.servico, p.depois, { ferramenta: "hubsoft_plano_composicao_editar_lote", itens: ids, alteracoes: a.alteracoes }, { itensPedidos: ids, listas: lido.listas });
           const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
           const status = !g.sucesso ? "erro" : divergente ? "divergente" : "ok";
+          const normalizacoes = (g.normalizacoes ?? []).map((n) => `${n.campo}: ${JSON.stringify(n.antes)} \u2192 ${JSON.stringify(n.depois)} (${n.regra})`).join(" | ");
           for (const m of p.mudancas)
             for (const d of m.diff)
-              linhas.push({ id_servico: id, plano: lido.servico.descricao, id_composicao: m.id_composicao, item: m.item, campo: d.campo, antes: d.antes, depois: d.depois, status, backup: g.backup });
+              linhas.push({ id_servico: id, plano: lido.servico.descricao, id_composicao: m.id_composicao, item: m.item, campo: d.campo, antes: d.antes, depois: d.depois, status, normalizacoes, backup: g.backup });
           if (status !== "ok") {
-            falhou = { id_servico: id, plano: lido.servico.descricao, motivo: status === "erro" ? "o Hubsoft recusou a grava\xE7\xE3o" : "grava\xE7\xE3o divergente", resultado: resultadoGravacao(g), divergencias: g.divergencias, backup: g.backup, reverter: { ferramenta: "hubsoft_plano_restaurar_backup", argumentos: { servidor: hs.config.nome, arquivo: g.backup } } };
+            falhou = { id_servico: id, plano: lido.servico.descricao, motivo: status === "erro" ? "o Hubsoft recusou a grava\xE7\xE3o" : "grava\xE7\xE3o divergente", resultado: resultadoGravacao(g), divergencias: g.divergencias, ...g.normalizacoes ? { normalizado_pelo_hubsoft: g.normalizacoes } : {}, backup: g.backup, reverter: { ferramenta: "hubsoft_plano_restaurar_backup", argumentos: { servidor: hs.config.nome, arquivo: g.backup } } };
             break;
           }
-          feitos.push({ id_servico: id, plano: lido.servico.descricao, itens: ids.length, backup: g.backup });
+          feitos.push({ id_servico: id, plano: lido.servico.descricao, itens: ids.length, backup: g.backup, ...g.normalizacoes ? { normalizado_pelo_hubsoft: g.normalizacoes.length } : {} });
         }
         const proximo = desde + feitos.length;
         let arquivo;
         if (linhas.length)
-          arquivo = gravarCsv(hs.config.exportDir, "lote", hs.config.nome, ["id_servico", "plano", "id_composicao", "item", "campo", "antes", "depois", "status", "backup"], linhas);
+          arquivo = gravarCsv(hs.config.exportDir, "lote", hs.config.nome, ["id_servico", "plano", "id_composicao", "item", "campo", "antes", "depois", "status", "normalizacoes", "backup"], linhas);
         return responder(hs, {
           modo: "execucao",
           ...base,
@@ -24077,13 +24101,14 @@ function registerEscritaPlanos(server, hs) {
         if (!mudancas.length) return responder(hs, { ...resumo2, modo: "simulacao", nada_foi_enviado: true, observacao: "O plano j\xE1 est\xE1 igual ao backup." });
         if (!confirmar2)
           return responder(hs, { modo: "simulacao", nada_foi_enviado: true, ...resumo2, para_executar: "Mostre o diff ao usu\xE1rio; com OK expl\xEDcito, repita com confirmar=true.", avisos: avisosPadrao });
-        const g = await gravarPlano(hs, id, atual.servico, salvo, { ferramenta: "hubsoft_plano_restaurar_backup", arquivo: caminho });
+        const g = await gravarPlano(hs, id, atual.servico, salvo, { ferramenta: "hubsoft_plano_restaurar_backup", arquivo: caminho }, { listas: atual.listas });
         const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
         return responder(hs, {
           modo: "execucao",
           resultado: resultadoGravacao(g),
           ...resumo2,
           backup_do_estado_anterior: g.backup,
+          ...g.normalizacoes ? { normalizado_pelo_hubsoft: g.normalizacoes } : {},
           ...divergente ? { erro: "Grava\xE7\xE3o divergente: o plano relido n\xE3o bate com o backup.", divergencias: g.divergencias } : {},
           avisos: avisosPadrao
         }, !g.sucesso || divergente);
@@ -24529,7 +24554,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.16.1";
+var VERSION = "0.16.2";
 
 // src/multi.ts
 function diagnosticoVariaveis() {

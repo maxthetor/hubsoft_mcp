@@ -52,7 +52,7 @@ function reset() {
     ] }],
   ]);
   reqs = [];
-  flags = { negar: new Set(), putErro: new Set(), putMudaValor: new Set() };
+  flags = { negar: new Set(), putErro: new Set(), putMudaValor: new Set(), normaliza: new Map() };
 }
 reset();
 
@@ -78,6 +78,12 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d);
       if (flags.putErro.has(id)) return send({ status: "error", msg: "O campo X é obrigatório", errors: ["X"] }, 422);
       const novo = JSON.parse(b);
       if (flags.putMudaValor.has(id)) novo.valor = "999.99"; // servidor muda algo que não foi pedido
+      const nz = flags.normaliza.get(id);
+      if (nz) { // normalizações do Hubsoft ao salvar
+        novo.servico_historico = [...(novo.servico_historico ?? []), { id_servico_historico: 999, historico: "alterado" }];
+        for (const it of novo.servico_composicao) if (nz.zerarCbs?.includes(it.id_composicao)) { it.percentual_cbs = null; it.id_cclass_tributacao = null; }
+        if (nz.perfil) { novo.id_perfil_migracao_servico = null; for (const c of novo.servico_contrato ?? []) c.servico.id_perfil_migracao_servico = null; }
+      }
       novo.data_atualizacao = "2026-12-05 17:00:00"; // volátil: não conta como divergência
       novo.servico_composicao = [...novo.servico_composicao].reverse(); // ordem diferente: não conta
       st.set(id, novo);
@@ -86,6 +92,7 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d);
     if (m[2]) return send({ status: "success", servico: structuredClone(s), tipos_documento_fiscal: [
       { id_tipo_documento_fiscal: 36, codigo: "62", descricao: "NFCom" }, { id_tipo_documento_fiscal: 8, codigo: "NFSE", descricao: "NFS-e" }, { id_tipo_documento_fiscal: 7, codigo: "0", descricao: "Fatura de Serviços" }],
       servicos_nfse: Object.values(nfse), csts_tributacao: [{ id_cst_tributacao: 1, codigo: "00", descricao: "Tributada integralmente" }],
+      perfis_migracao_servico: [{ id_perfil_migracao_servico: 5, descricao: "UP 2026" }],
       plano_contas: [] });
     return send({ status: "success", msg: "ok", servico: structuredClone(s) });
   }
@@ -342,6 +349,44 @@ r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj",
 assert.ok(!r.err, r.text); assert.equal(r.json.feitos, 1);
 r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_servico: [101, 105], regras: [3] });
 assert.ok(!r.json.planos.some(p => p.alertas.some(a => [5914, 8101].includes(a.id_composicao))), "regra 3 resolvida nos itens gravados");
+
+// ---------------------------------------------------------------- normalizações conhecidas do Hubsoft
+// plano 102: 6001 NFCom (incluir_nfcom=true), 6002 Fatura de Serviços (incluir_nfcom=false, CBS 0.9); perfil 77 inexistente
+const P = () => st.get(102);
+let p102 = P();
+p102.id_perfil_migracao_servico = 77; p102.servico_contrato = [{ id_servico_contrato: 1, servico: { id_servico: 102, id_perfil_migracao_servico: 77 } }];
+p102.servico_historico = [{ id_servico_historico: 1, historico: "criado" }];
+flags.normaliza.set(102, { zerarCbs: [6002], perfil: true });
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", itens: [{ id_servico: 102, id_composicao: 6001 }], alteracoes: { pis: "0.7" }, confirmar: true, confirmar_planos: 1 });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.planos_gravados[0].normalizado_pelo_hubsoft, 6, "histórico (2 campos) + CBS e cClassTrib do 6002 + perfil no plano e no contrato");
+const csvN = readFileSync(r.json.arquivo_csv, "utf8");
+assert.ok(csvN.split("\r\n")[0].includes(";status;normalizacoes;backup"), csvN.split("\r\n")[0]);
+assert.ok(/perfil de migração 77 inexistente removido/.test(csvN) && /IBS\/CBS limpo em item que não é NFCom \(id_composicao 6002\)/.test(csvN) && /histórico do plano/.test(csvN), csvN);
+assert.ok(/;ok;/.test(csvN));
+
+// edição simples também aceita e informa
+p102 = P(); p102.servico_composicao.find(x => x.id_composicao === 6002).percentual_cbs = "0.9"; p102.id_perfil_migracao_servico = 77; p102.servico_contrato[0].servico.id_perfil_migracao_servico = 77;
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.71" }, confirmar: true });
+assert.ok(!r.err, r.text); assert.ok(r.json.normalizado_pelo_hubsoft.some(n => /perfil de migração 77/.test(n.regra)));
+
+// fora das regras continua bloqueando: (a) CBS zerado no item PEDIDO
+p102 = P(); p102.servico_composicao.find(x => x.id_composicao === 6002).percentual_cbs = "0.9";
+flags.normaliza.set(102, { zerarCbs: [6002] });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6002, alteracoes: { pis: "0.72" }, confirmar: true });
+assert.ok(r.err && /divergente/.test(r.json.erro), r.text);
+assert.ok(r.json.divergencias.some(d => /percentual_cbs/.test(d.campo)));
+// (b) CBS zerado em item NFCom
+p102 = P(); p102.servico_composicao.find(x => x.id_composicao === 6001).percentual_cbs = "0.9";
+flags.normaliza.set(102, { zerarCbs: [6001] });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6002, alteracoes: { pis: "0.73" }, confirmar: true });
+assert.ok(r.err && r.json.divergencias.some(d => /percentual_cbs/.test(d.campo)), r.text);
+// (c) perfil zerado mas existente no /edit (5)
+p102 = P(); p102.id_perfil_migracao_servico = 5; p102.servico_contrato[0].servico.id_perfil_migracao_servico = 5;
+flags.normaliza.set(102, { perfil: true });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6002, alteracoes: { pis: "0.74" }, confirmar: true });
+assert.ok(r.err && r.json.divergencias.some(d => d.campo === "id_perfil_migracao_servico"), r.text);
+flags.normaliza.clear();
 
 // max_planos: divide em chamadas
 r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", itens: [{ id_servico: 102, id_composicao: 6001 }, { id_servico: 104, id_composicao: 7001 }], alteracoes: { pis: "0.66" }, max_planos: 1 });
