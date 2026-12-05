@@ -22,7 +22,7 @@ const item = (id, extra) => ({
   fust: "1", funttel: "0.5", irrf: null, csll: null, id_cclass: 2, cclass: { id_cclass: 2, codigo: "0100201" },
   id_servico_nfse: null, servico_nfse: null, id_cst_tributacao_ibs_cbs: 1, id_cclass_tributacao: 1,
   tipo_bc_ibs_cbs: "valor_original_menos_outros_impostos", percentual_cbs: "0.9", percentual_ibs_uf: "0.1", percentual_ibs_mun: "0",
-  incluir_nfcom: true, ...extra,
+  incluir_nfcom: true, id_empresa: 16, empresa: { nome_fantasia: "SIGA FIBRA" }, ...extra,
 });
 const fora = (extra) => ({ id_tipo_documento_fiscal: 8, tipo_documento_fiscal: null, tipo_tributo: "outro", icms: null, incluir_nfcom: false, id_cclass: null, cclass: null, ...extra });
 
@@ -38,6 +38,15 @@ function reset() {
       item(6002, fora({ descricao_nota_fiscal: "ALUGUEL ROTEADOR", representacao_percentual: "40", id_tipo_documento_fiscal: 7, tipo_tributo: "isento" })),
     ] }],
     [103, { id_servico: 103, descricao: "INATIVO", ativo: false, servico_composicao: [] }],
+    // estilo base_pf: NFCom com id 27 (código 62), tipo_servico com prefixo, SVA com "Fibra" no nome. Inativo: só por ids_servico.
+    [105, { id_servico: 105, descricao: "NITRO PF", ativo: false, servico_composicao: [
+      item(8101, { descricao_nota_fiscal: "SERVICO SCM", representacao_percentual: "50", id_tipo_documento_fiscal: 27, tipo_documento_fiscal: { id_tipo_documento_fiscal: 27, codigo: "62", descricao: "NFCOM" },
+        incluir_nfcom: false, pis: "3", cofins: "0.65", tipo_servico: { prefixo: "scm" }, id_empresa: 16, empresa: { nome_fantasia: "SIGA FIBRA" } }),
+      item(8102, fora({ descricao_nota_fiscal: "SVA APP - Watch - Siga Fibra 3", representacao_percentual: "30", id_tipo_documento_fiscal: 7, tipo_documento_fiscal: { id_tipo_documento_fiscal: 7, codigo: "0", descricao: "Fatura de Serviços" },
+        tipo_tributo: "isento", pis: "1.65", cofins: "7.6", percentual_cbs: null, tipo_servico: { prefixo: "sva" }, id_empresa: 16, empresa: { nome_fantasia: "SIGA FIBRA" } })),
+      item(8103, fora({ descricao_nota_fiscal: "SVA - LIVROS DIGITAIS", representacao_percentual: "20", id_tipo_documento_fiscal: 6, tipo_documento_fiscal: { id_tipo_documento_fiscal: 6, codigo: "55", descricao: "NF-e" },
+        tipo_tributo: "outro", pis: "0", cofins: "0", percentual_cbs: "0.9", tipo_servico: { prefixo: "sva" }, id_empresa: 18, empresa: { nome_fantasia: "SIGA DIGITAIS" } })),
+    ] }],
     [104, { id_servico: 104, descricao: "SOMA ERRADA", ativo: true, servico_composicao: [
       item(7001, { descricao_nota_fiscal: "INTERNET", representacao_percentual: "90" }),
     ] }],
@@ -158,6 +167,26 @@ r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_ser
 assert.equal(r.json.total_alertas, 1); assert.equal(r.json.planos[0].id_servico, 104);
 assert.deepEqual(Object.keys(r.json.alertas_por_regra), ["7. Soma dos percentuais ≠ 100"]);
 assert.equal(readdirSync(exportDir).length, antesCsv, "lista explícita não grava CSV");
+
+// base_pf: documento pelo código (NFCom = id 27), regra 8 por prefixo e por empresa
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_servico: [105, 102] });
+const al105 = r.json.planos.find(p => p.id_servico === 105).alertas;
+assert.ok(al105.some(a => a.regra === 1 && a.id_composicao === 8101), "NFCom id 27 reconhecida pelo código 62: " + JSON.stringify(al105));
+assert.ok(al105.some(a => a.regra === 4 && a.id_composicao === 8102));
+assert.ok(!al105.some(a => a.regra === 5 && a.id_composicao === 8101), "NFCom não cai na regra 5");
+assert.ok(!r.json.planos.some(p => p.alertas.some(a => a.regra === 8 && [8102, 8103].includes(a.id_composicao))), "SVA \"Siga Fibra\" não é internet; empresas diferentes não se comparam");
+assert.ok(r.json.planos.some(p => p.alertas.some(a => a.regra === 8 && a.id_composicao === 8101)), "SCM 3/0.65 × 0.65/3 continua apontado");
+r = await call(c, "hubsoft_plano_ler", { servidor: "base_pj", id_servico: 105 });
+assert.equal(r.json.composicao[0].documento_fiscal, "27 = NFCOM"); assert.equal(r.json.composicao[0].tipo_servico, "scm");
+
+// resposta compacta: sem o texto de cada alerta; CSV mesmo com lista explícita
+const nCsv = readdirSync(exportDir).length;
+r = await call(c, "hubsoft_plano_auditar_fiscal", { servidor: "base_pj", ids_servico: [101, 105], detalhar: false });
+assert.ok(!r.err, r.text);
+assert.ok(r.json.sugestoes && r.json.detalhes);
+const p101 = r.json.planos.find(p => p.id_servico === 101);
+assert.deepEqual(p101.regras["6"], [5915]); assert.ok(!("alertas" in p101));
+assert.ok(r.json.arquivo_csv); assert.equal(readdirSync(exportDir).length, nCsv + 1);
 
 // sem permissão: para na primeira negação
 flags.negar = new Set([101, 102, 104]); reqs = [];

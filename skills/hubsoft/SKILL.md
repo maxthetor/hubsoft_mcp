@@ -92,7 +92,7 @@ Vínculo em lote: o usuário coloca o CSV (`base;id_cliente_servico;sn;aprovar;d
 4. `plano_composicao_editar` com `confirmar=false`; mostre o diff e os alertas que sobram; peça OK explícito.
 5. Só então `confirmar=true` (na v0.14 ainda é recusado: o formato do salvamento não foi confirmado; oriente a alteração pela tela com base no diff).
 
-`plano_auditar_fiscal` sem `ids_servico` varre todos os planos ativos e grava um CSV; se vier `retomar_a_partir_de`, repita com `a_partir_de`. Nunca edite planos de outra base sem pedido do usuário. Alterar a composição muda só as próximas notas/faturas.
+`plano_auditar_fiscal` sem `ids_servico` varre todos os planos ativos e grava um CSV; se vier `retomar_a_partir_de`, repita com `a_partir_de`. Com mais de 5 planos a resposta é compacta (ids por regra + `sugestoes`); não peça `detalhar=true` para muitos planos, aponte o CSV. Nunca edite planos de outra base sem pedido do usuário. Alterar a composição muda só as próximas notas/faturas.
 
 ## Privacidade (LGPD)
 

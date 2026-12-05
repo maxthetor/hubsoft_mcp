@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.14.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.14.1 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __create = Object.create;
@@ -40089,16 +40089,29 @@ var ROTA_PLANO = "/api/v1/configuracao/geral/servico";
 var PUT_FORMATO_CONFIRMADO = false;
 var AVISO_ROTA = "Rota interna do Hubsoft, n\xE3o documentada (fora de /api/v1/integracao): pode mudar sem aviso.";
 var AVISO_EFEITO = "Alterar a composi\xE7\xE3o muda s\xF3 as PR\xD3XIMAS faturas/notas deste plano; notas e faturas j\xE1 emitidas n\xE3o mudam.";
-var DOC = { NFCOM: 36, NFSE: 8, FATURA_SERVICOS: 7 };
-var NOME_DOC = {
-  36: "62 NFCom",
-  8: "NFS-e",
-  7: "0 Fatura de Servi\xE7os (sem DF-e)",
-  4: "Modelo 21",
-  5: "Modelo 22",
-  6: "NF-e 55",
-  9: "Nenhum"
+var COD = { NFCOM: "62", NFSE: "iss", FATURA_SERVICOS: "0", NFE: "55" };
+var COD_POR_ID_PJ = { 36: "62", 8: "iss", 7: "0", 4: "21", 5: "22", 6: "55", 9: "nenhum" };
+var NOME_COD = {
+  "62": "62 - NFCom",
+  iss: "NFS-e",
+  "0": "0 - Fatura de Servi\xE7os",
+  "21": "21 - NF de Servi\xE7o de Comunica\xE7\xE3o",
+  "22": "22 - NF de Servi\xE7o de Telecomunica\xE7\xE3o",
+  "55": "55 - NF-e",
+  nenhum: "Nenhum"
 };
+function codigoDoc(item) {
+  const o = item?.tipo_documento_fiscal;
+  if (o && typeof o === "object") {
+    if (o.codigo !== void 0 && o.codigo !== null && o.codigo !== "") return String(o.codigo).trim().toLowerCase();
+    const d = String(o.descricao ?? o.display ?? "");
+    if (/nfs-?e|servi[cç]o eletr/i.test(d)) return COD.NFSE;
+    if (/nfcom/i.test(d)) return COD.NFCOM;
+    if (/fatura de servi/i.test(d)) return COD.FATURA_SERVICOS;
+  }
+  const id = num3(item?.id_tipo_documento_fiscal);
+  return id !== null ? COD_POR_ID_PJ[id] ?? null : null;
+}
 var num3 = (v) => {
   if (v === null || v === void 0 || v === "") return null;
   const n = Number(String(v).replace(",", "."));
@@ -40136,7 +40149,8 @@ var composicao = (plano) => Array.isArray(plano?.servico_composicao) ? plano.ser
 function docDisplay(item) {
   const id = num3(item?.id_tipo_documento_fiscal);
   const obj = item?.tipo_documento_fiscal;
-  const texto = obj?.display ?? obj?.descricao ?? (id !== null ? NOME_DOC[id] : void 0);
+  const cod = codigoDoc(item);
+  const texto = obj?.display ?? obj?.descricao ?? (cod ? NOME_COD[cod] : void 0);
   return id === null ? null : `${id}${texto ? ` = ${texto}` : ""}`;
 }
 function servicoNfse(item) {
@@ -40156,6 +40170,7 @@ function resumoItem(item) {
     descricao_nota_fiscal: item?.descricao_nota_fiscal ?? item?.descricao ?? null,
     representacao_percentual: item?.representacao_percentual ?? null,
     documento_fiscal: docDisplay(item),
+    tipo_servico: prefixoServico(item) ?? item?.tipo_servico?.descricao ?? null,
     incluir_nfcom: item?.incluir_nfcom ?? null,
     tipo_tributo: item?.tipo_tributo ?? null,
     icms: item?.icms ?? null,
@@ -40249,7 +40264,11 @@ var REGRAS = {
   7: "Soma dos percentuais \u2260 100",
   8: "PIS/COFINS diferentes para o mesmo tipo de item"
 };
-var ehNfcom = (i) => num3(i?.id_tipo_documento_fiscal) === DOC.NFCOM;
+var ehNfcom = (i) => codigoDoc(i) === COD.NFCOM;
+var prefixoServico = (i) => {
+  const p = i?.tipo_servico?.prefixo;
+  return typeof p === "string" && p ? p.toLowerCase() : null;
+};
 var textoItem = (i) => `${i?.descricao_nota_fiscal ?? ""} ${i?.descricao ?? ""}`;
 var LOCACAO = /loca[cç][aã]o|aluguel|comodato/i;
 function tipoItem(i) {
@@ -40257,7 +40276,9 @@ function tipoItem(i) {
   if (/ip\s*fixo/i.test(t)) return "ip_fixo";
   if (LOCACAO.test(t)) return "locacao";
   if (/instala/i.test(t)) return "instalacao";
-  if (ehNfcom(i) || /internet|scm|banda|link|fibra|dados/i.test(t)) return "internet";
+  const prefixo = prefixoServico(i);
+  if (prefixo) return prefixo === "scm" ? "internet" : prefixo;
+  if (ehNfcom(i) || /\b(scm|internet|banda larga)\b/i.test(t)) return "internet";
   return "outro";
 }
 function auditarPlano(plano) {
@@ -40269,7 +40290,7 @@ function auditarPlano(plano) {
     const pis = num3(i.pis);
     const cofins = num3(i.cofins);
     const icms = num3(i.icms);
-    const doc = num3(i.id_tipo_documento_fiscal);
+    const doc = codigoDoc(i);
     const nfse = servicoNfse(i);
     const iss = num3(nfse?.aliquota_iss);
     if (ehNfcom(i) && quase(pis, 3) && quase(cofins, 0.65))
@@ -40277,10 +40298,10 @@ function auditarPlano(plano) {
     if (i.tipo_tributo === "icms" && (i.tipo_bc_pis === "valor_original" || i.tipo_bc_cofins === "valor_original"))
       add(i, 2, `Tributo ICMS com base PIS/COFINS = valor_original (PIS: ${i.tipo_bc_pis ?? "-"}, COFINS: ${i.tipo_bc_cofins ?? "-"}).`, "Usar tipo_bc_pis/tipo_bc_cofins = valor_original_menos_icms.");
     const temIcms = i.tipo_tributo === "icms" && (icms === null || icms > 0);
-    const temIss = doc === DOC.NFSE && iss !== null && iss > 0;
+    const temIss = doc === COD.NFSE && iss !== null && iss > 0;
     if ((temIcms || temIss) && i.tipo_bc_ibs_cbs === "valor_original")
       add(i, 3, `Item com ${temIcms ? "ICMS" : "ISS"} e base IBS/CBS = valor_original.`, "Usar tipo_bc_ibs_cbs = valor_original_menos_outros_impostos (LC 214, art. 12, \xA72\xBA: ICMS/ISS fora da base).");
-    if (doc === DOC.FATURA_SERVICOS)
+    if (doc === COD.FATURA_SERVICOS)
       add(i, 4, "Documento = Fatura de Servi\xE7os (nota de d\xE9bito, sem DF-e).", "A partir de 2027 a opera\xE7\xE3o precisa de DF-e com CBS (LC 214, art. 60): avaliar NFS-e ou NFCom.");
     if (!ehNfcom(i) && !i.incluir_nfcom && (i.percentual_cbs === null || i.percentual_cbs === void 0 || i.percentual_cbs === ""))
       add(i, 5, `Item fora da NFCom (${docDisplay(i) ?? "sem documento"}) sem percentual_cbs.`, "Configurar CBS/IBS (al\xEDquotas, CST e cClassTrib) neste item.");
@@ -40300,9 +40321,11 @@ function auditarEntrePlanos(planos) {
     for (const i of composicao(p)) {
       const tipo = tipoItem(i);
       if (tipo === "outro") continue;
+      const empresa = i.empresa?.nome_fantasia ?? i.empresa?.nome_razaosocial ?? (i.id_empresa != null ? `empresa ${i.id_empresa}` : "");
+      const chave2 = `${tipo}${empresa ? ` (${empresa})` : ""}`;
       const par = `${num3(i.pis) ?? "-"}/${num3(i.cofins) ?? "-"}`;
-      const g = grupos.get(tipo) ?? /* @__PURE__ */ new Map();
-      grupos.set(tipo, g);
+      const g = grupos.get(chave2) ?? /* @__PURE__ */ new Map();
+      grupos.set(chave2, g);
       const l = g.get(par) ?? [];
       g.set(par, l);
       l.push({ id_servico: p.id_servico, plano: p.descricao ?? p.nome, id_composicao: i.id_composicao, item: i.descricao_nota_fiscal ?? i.descricao });
@@ -40456,11 +40479,12 @@ function registerPlanos(server, hs) {
       inputSchema: {
         ids_servico: external_exports.array(external_exports.number().int().positive()).max(500).optional().describe("Planos a auditar. Vazio = todos os ativos."),
         a_partir_de: external_exports.number().int().min(0).optional().describe("\xCDndice para retomar uma auditoria interrompida (valor de retomar_a_partir_de)."),
-        regras: external_exports.array(external_exports.number().int().min(1).max(8)).optional().describe("S\xF3 estas regras (1 a 8). Padr\xE3o: todas.")
+        regras: external_exports.array(external_exports.number().int().min(1).max(8)).optional().describe("S\xF3 estas regras (1 a 8). Padr\xE3o: todas."),
+        detalhar: external_exports.boolean().optional().describe("Lista cada alerta na resposta. Padr\xE3o: s\xF3 com at\xE9 5 planos; acima disso, contagem por plano e detalhes no CSV.")
       },
       annotations: READ2
     },
-    async ({ ids_servico, a_partir_de, regras }) => {
+    async ({ ids_servico, a_partir_de, regras, detalhar }) => {
       try {
         const inicio = Date.now();
         const prazo = inicio + Number(process.env.HUBSOFT_PLANOS_PRAZO_MS ?? 5e4);
@@ -40489,8 +40513,9 @@ function registerPlanos(server, hs) {
         const porRegra = Object.fromEntries(
           Object.entries(REGRAS).filter(([n]) => !filtro || filtro.has(Number(n))).map(([n, nome]) => [`${n}. ${nome}`, alertas.filter((a) => a.regra === Number(n)).length])
         );
+        const detalhado = detalhar ?? planos.length <= 5;
         let arquivo;
-        if (todos && alertas.length) {
+        if ((todos || !detalhado) && alertas.length) {
           arquivo = gravarCsv(
             hs.config.exportDir,
             "auditoria_planos",
@@ -40509,11 +40534,23 @@ function registerPlanos(server, hs) {
           total_alertas: alertas.length,
           alertas_por_regra: porRegra,
           ...arquivo ? { arquivo_csv: arquivo } : {},
-          planos: [...porPlano].map(([id, l]) => ({
-            id_servico: id,
-            plano: l[0]?.plano,
-            alertas: l.map(({ regra, id_composicao, item, problema, sugestao }) => ({ regra, id_composicao, item, problema, sugestao }))
-          })),
+          ...detalhado ? {
+            planos: [...porPlano].map(([id, l]) => ({
+              id_servico: id,
+              plano: l[0]?.plano,
+              alertas: l.map(({ regra, id_composicao, item, problema, sugestao }) => ({ regra, id_composicao, item, problema, sugestao }))
+            }))
+          } : {
+            sugestoes: Object.fromEntries(
+              [...new Set(alertas.map((a) => a.regra))].sort().map((n) => [n, alertas.find((a) => a.regra === n).sugestao])
+            ),
+            planos: [...porPlano].map(([id, l]) => ({
+              id_servico: id,
+              plano: l[0]?.plano,
+              regras: Object.fromEntries([...new Set(l.map((a) => a.regra))].sort().map((n) => [n, l.filter((a) => a.regra === n).map((a) => a.id_composicao)]))
+            })),
+            detalhes: "Cada plano mostra, por regra, os id_composicao com alerta. O texto completo de cada alerta est\xE1 no CSV; use detalhar=true ou ids_servico com at\xE9 5 planos para v\xEA-lo aqui."
+          },
           ...falhas.length ? { falhas } : {},
           ...interrompida ? { interrompida: true, retomar_a_partir_de: i, observacao: "A regra 8 s\xF3 compara os planos lidos nesta chamada." } : {},
           tempo_s: Math.round((Date.now() - inicio) / 100) / 10,
@@ -40674,7 +40711,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.14.0";
+var VERSION = "0.14.1";
 
 // src/multi.ts
 function diagnosticoVariaveis() {

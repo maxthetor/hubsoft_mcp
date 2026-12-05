@@ -28,18 +28,38 @@ const AVISO_ROTA = "Rota interna do Hubsoft, não documentada (fora de /api/v1/i
 const AVISO_EFEITO =
   "Alterar a composição muda só as PRÓXIMAS faturas/notas deste plano; notas e faturas já emitidas não mudam.";
 
-// ---------------------------------------------------------------- tipos de documento fiscal (ids da base)
+// ---------------------------------------------------------------- tipos de documento fiscal
 
-export const DOC = { NFCOM: 36, NFSE: 8, FATURA_SERVICOS: 7 } as const;
-const NOME_DOC: Record<number, string> = {
-  36: "62 NFCom",
-  8: "NFS-e",
-  7: "0 Fatura de Serviços (sem DF-e)",
-  4: "Modelo 21",
-  5: "Modelo 22",
-  6: "NF-e 55",
-  9: "Nenhum",
+/**
+ * Os ids de id_tipo_documento_fiscal MUDAM DE BASE PARA BASE (NFCom = 36 na base_pj, 27 na base_pf).
+ * O documento é identificado pelo código de tipo_documento_fiscal ("62" NFCom, "0" fatura, "iss" NFS-e…).
+ * O mapa por id só é usado quando o objeto não vem na resposta (ids vistos na base_pj).
+ */
+export const COD = { NFCOM: "62", NFSE: "iss", FATURA_SERVICOS: "0", NFE: "55" } as const;
+const COD_POR_ID_PJ: Record<number, string> = { 36: "62", 8: "iss", 7: "0", 4: "21", 5: "22", 6: "55", 9: "nenhum" };
+const NOME_COD: Record<string, string> = {
+  "62": "62 - NFCom",
+  iss: "NFS-e",
+  "0": "0 - Fatura de Serviços",
+  "21": "21 - NF de Serviço de Comunicação",
+  "22": "22 - NF de Serviço de Telecomunicação",
+  "55": "55 - NF-e",
+  nenhum: "Nenhum",
 };
+
+/** Código do documento fiscal do item ("62", "0", "iss", "55"…), ou null. */
+export function codigoDoc(item: any): string | null {
+  const o = item?.tipo_documento_fiscal;
+  if (o && typeof o === "object") {
+    if (o.codigo !== undefined && o.codigo !== null && o.codigo !== "") return String(o.codigo).trim().toLowerCase();
+    const d = String(o.descricao ?? o.display ?? "");
+    if (/nfs-?e|servi[cç]o eletr/i.test(d)) return COD.NFSE;
+    if (/nfcom/i.test(d)) return COD.NFCOM;
+    if (/fatura de servi/i.test(d)) return COD.FATURA_SERVICOS;
+  }
+  const id = num(item?.id_tipo_documento_fiscal);
+  return id !== null ? (COD_POR_ID_PJ[id] ?? null) : null;
+}
 
 const num = (v: unknown): number | null => {
   if (v === null || v === undefined || v === "") return null;
@@ -89,7 +109,8 @@ const composicao = (plano: any): any[] => (Array.isArray(plano?.servico_composic
 function docDisplay(item: any) {
   const id = num(item?.id_tipo_documento_fiscal);
   const obj = item?.tipo_documento_fiscal;
-  const texto = obj?.display ?? obj?.descricao ?? (id !== null ? NOME_DOC[id] : undefined);
+  const cod = codigoDoc(item);
+  const texto = obj?.display ?? obj?.descricao ?? (cod ? NOME_COD[cod] : undefined);
   return id === null ? null : `${id}${texto ? ` = ${texto}` : ""}`;
 }
 
@@ -113,6 +134,7 @@ export function resumoItem(item: any) {
     descricao_nota_fiscal: item?.descricao_nota_fiscal ?? item?.descricao ?? null,
     representacao_percentual: item?.representacao_percentual ?? null,
     documento_fiscal: docDisplay(item),
+    tipo_servico: prefixoServico(item) ?? item?.tipo_servico?.descricao ?? null,
     incluir_nfcom: item?.incluir_nfcom ?? null,
     tipo_tributo: item?.tipo_tributo ?? null,
     icms: item?.icms ?? null,
@@ -233,7 +255,12 @@ export const REGRAS: Record<number, string> = {
   8: "PIS/COFINS diferentes para o mesmo tipo de item",
 };
 
-const ehNfcom = (i: any) => num(i?.id_tipo_documento_fiscal) === DOC.NFCOM;
+const ehNfcom = (i: any) => codigoDoc(i) === COD.NFCOM;
+/** Prefixo do tipo de serviço do item (scm, sva, …), quando vem na resposta. */
+const prefixoServico = (i: any): string | null => {
+  const p = i?.tipo_servico?.prefixo;
+  return typeof p === "string" && p ? p.toLowerCase() : null;
+};
 const textoItem = (i: any) => `${i?.descricao_nota_fiscal ?? ""} ${i?.descricao ?? ""}`;
 const LOCACAO = /loca[cç][aã]o|aluguel|comodato/i;
 
@@ -243,7 +270,9 @@ export function tipoItem(i: any): string {
   if (/ip\s*fixo/i.test(t)) return "ip_fixo";
   if (LOCACAO.test(t)) return "locacao";
   if (/instala/i.test(t)) return "instalacao";
-  if (ehNfcom(i) || /internet|scm|banda|link|fibra|dados/i.test(t)) return "internet";
+  const prefixo = prefixoServico(i);
+  if (prefixo) return prefixo === "scm" ? "internet" : prefixo; // sva, stfc, …
+  if (ehNfcom(i) || /\b(scm|internet|banda larga)\b/i.test(t)) return "internet";
   return "outro";
 }
 
@@ -259,7 +288,7 @@ export function auditarPlano(plano: any): Alerta[] {
     const pis = num(i.pis);
     const cofins = num(i.cofins);
     const icms = num(i.icms);
-    const doc = num(i.id_tipo_documento_fiscal);
+    const doc = codigoDoc(i);
     const nfse = servicoNfse(i);
     const iss = num(nfse?.aliquota_iss);
 
@@ -270,11 +299,11 @@ export function auditarPlano(plano: any): Alerta[] {
       add(i, 2, `Tributo ICMS com base PIS/COFINS = valor_original (PIS: ${i.tipo_bc_pis ?? "-"}, COFINS: ${i.tipo_bc_cofins ?? "-"}).`, "Usar tipo_bc_pis/tipo_bc_cofins = valor_original_menos_icms.");
 
     const temIcms = i.tipo_tributo === "icms" && (icms === null || icms > 0);
-    const temIss = doc === DOC.NFSE && iss !== null && iss > 0;
+    const temIss = doc === COD.NFSE && iss !== null && iss > 0;
     if ((temIcms || temIss) && i.tipo_bc_ibs_cbs === "valor_original")
       add(i, 3, `Item com ${temIcms ? "ICMS" : "ISS"} e base IBS/CBS = valor_original.`, "Usar tipo_bc_ibs_cbs = valor_original_menos_outros_impostos (LC 214, art. 12, §2º: ICMS/ISS fora da base).");
 
-    if (doc === DOC.FATURA_SERVICOS)
+    if (doc === COD.FATURA_SERVICOS)
       add(i, 4, "Documento = Fatura de Serviços (nota de débito, sem DF-e).", "A partir de 2027 a operação precisa de DF-e com CBS (LC 214, art. 60): avaliar NFS-e ou NFCom.");
 
     if (!ehNfcom(i) && !i.incluir_nfcom && (i.percentual_cbs === null || i.percentual_cbs === undefined || i.percentual_cbs === ""))
@@ -299,9 +328,12 @@ export function auditarEntrePlanos(planos: any[]): Alerta[] {
     for (const i of composicao(p)) {
       const tipo = tipoItem(i);
       if (tipo === "outro") continue;
+      // Empresas diferentes podem ter regimes diferentes: só compara dentro da mesma empresa emissora.
+      const empresa = i.empresa?.nome_fantasia ?? i.empresa?.nome_razaosocial ?? (i.id_empresa != null ? `empresa ${i.id_empresa}` : "");
+      const chave = `${tipo}${empresa ? ` (${empresa})` : ""}`;
       const par = `${num(i.pis) ?? "-"}/${num(i.cofins) ?? "-"}`;
-      const g = grupos.get(tipo) ?? new Map();
-      grupos.set(tipo, g);
+      const g = grupos.get(chave) ?? new Map();
+      grupos.set(chave, g);
       const l = g.get(par) ?? [];
       g.set(par, l);
       l.push({ id_servico: p.id_servico, plano: p.descricao ?? p.nome, id_composicao: i.id_composicao, item: i.descricao_nota_fiscal ?? i.descricao });
@@ -494,10 +526,11 @@ export function registerPlanos(server: McpServer, hs: HubsoftClient) {
         ids_servico: z.array(z.number().int().positive()).max(500).optional().describe("Planos a auditar. Vazio = todos os ativos."),
         a_partir_de: z.number().int().min(0).optional().describe("Índice para retomar uma auditoria interrompida (valor de retomar_a_partir_de)."),
         regras: z.array(z.number().int().min(1).max(8)).optional().describe("Só estas regras (1 a 8). Padrão: todas."),
+        detalhar: z.boolean().optional().describe("Lista cada alerta na resposta. Padrão: só com até 5 planos; acima disso, contagem por plano e detalhes no CSV."),
       },
       annotations: READ,
     },
-    async ({ ids_servico, a_partir_de, regras }) => {
+    async ({ ids_servico, a_partir_de, regras, detalhar }) => {
       try {
         const inicio = Date.now();
         const prazo = inicio + Number(process.env.HUBSOFT_PLANOS_PRAZO_MS ?? 50_000);
@@ -526,8 +559,9 @@ export function registerPlanos(server: McpServer, hs: HubsoftClient) {
             .filter(([n]) => !filtro || filtro.has(Number(n)))
             .map(([n, nome]) => [`${n}. ${nome}`, alertas.filter((a) => a.regra === Number(n)).length]),
         );
+        const detalhado = detalhar ?? planos.length <= 5;
         let arquivo: string | undefined;
-        if (todos && alertas.length) {
+        if ((todos || !detalhado) && alertas.length) {
           arquivo = gravarCsv(hs.config.exportDir, "auditoria_planos", hs.config.nome,
             ["id_servico", "plano", "id_composicao", "item", "regra", "problema", "sugestao"], alertas as any, interrompida);
         }
@@ -540,11 +574,25 @@ export function registerPlanos(server: McpServer, hs: HubsoftClient) {
           total_alertas: alertas.length,
           alertas_por_regra: porRegra,
           ...(arquivo ? { arquivo_csv: arquivo } : {}),
-          planos: [...porPlano].map(([id, l]) => ({
-            id_servico: id,
-            plano: l[0]?.plano,
-            alertas: l.map(({ regra, id_composicao, item, problema, sugestao }) => ({ regra, id_composicao, item, problema, sugestao })),
-          })),
+          ...(detalhado
+            ? {
+                planos: [...porPlano].map(([id, l]) => ({
+                  id_servico: id,
+                  plano: l[0]?.plano,
+                  alertas: l.map(({ regra, id_composicao, item, problema, sugestao }) => ({ regra, id_composicao, item, problema, sugestao })),
+                })),
+              }
+            : {
+                sugestoes: Object.fromEntries(
+                  [...new Set(alertas.map((a) => a.regra))].sort().map((n) => [n, alertas.find((a) => a.regra === n)!.sugestao]),
+                ),
+                planos: [...porPlano].map(([id, l]) => ({
+                  id_servico: id,
+                  plano: l[0]?.plano,
+                  regras: Object.fromEntries([...new Set(l.map((a) => a.regra))].sort().map((n) => [n, l.filter((a) => a.regra === n).map((a) => a.id_composicao)])),
+                })),
+                detalhes: "Cada plano mostra, por regra, os id_composicao com alerta. O texto completo de cada alerta está no CSV; use detalhar=true ou ids_servico com até 5 planos para vê-lo aqui.",
+              }),
           ...(falhas.length ? { falhas } : {}),
           ...(interrompida ? { interrompida: true, retomar_a_partir_de: i, observacao: "A regra 8 só compara os planos lidos nesta chamada." } : {}),
           tempo_s: Math.round((Date.now() - inicio) / 100) / 10,
