@@ -82,6 +82,8 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d);
       if (nz) { // normalizações do Hubsoft ao salvar
         novo.servico_historico = [...(novo.servico_historico ?? []), { id_servico_historico: 999, historico: "alterado" }];
         for (const it of novo.servico_composicao) if (nz.zerarCbs?.includes(it.id_composicao)) { it.percentual_cbs = null; it.id_cclass_tributacao = null; }
+        if (nz.isencao) for (const it of novo.servico_composicao) if (it.id_isencao_base_calculo === nz.isencao) { it.id_isencao_base_calculo = null; it.isencao_base_calculo = null; }
+        if (nz.desconto !== undefined) for (const dsc of novo.servico_desconto ?? []) { dsc.porcentagem = nz.desconto; if (nz.descontoValor) dsc.valor_desconto = nz.descontoValor; }
         if (nz.perfil) { novo.id_perfil_migracao_servico = null; for (const c of novo.servico_contrato ?? []) c.servico.id_perfil_migracao_servico = null; }
       }
       novo.data_atualizacao = "2026-12-05 17:00:00"; // volátil: não conta como divergência
@@ -386,6 +388,35 @@ p102 = P(); p102.id_perfil_migracao_servico = 5; p102.servico_contrato[0].servic
 flags.normaliza.set(102, { perfil: true });
 r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6002, alteracoes: { pis: "0.74" }, confirmar: true });
 assert.ok(r.err && r.json.divergencias.some(d => d.campo === "id_perfil_migracao_servico"), r.text);
+flags.normaliza.clear();
+
+// isenção 3 → null e percentual de desconto recalculado: normalizações
+const prep = (isencao, desconto) => {
+  const p = P();
+  for (const it of p.servico_composicao) { it.id_isencao_base_calculo = isencao; it.isencao_base_calculo = { id_isencao_base_calculo: isencao, codigo: "00", descricao: "Nenhum" }; }
+  p.servico_desconto = [{ id_servico_desconto: 136, tipo_desconto: desconto.tipo, valor_desconto: "20", porcentagem: "16.68" }];
+};
+prep(3, { tipo: "valor_fixo" });
+flags.normaliza.set(102, { isencao: 3, desconto: "16.675" });
+r = await call(c, "hubsoft_plano_composicao_editar_lote", { servidor: "base_pj", itens: [{ id_servico: 102, id_composicao: 6001 }], alteracoes: { pis: "0.8" }, confirmar: true, confirmar_planos: 1 });
+assert.ok(!r.err, r.text);
+const csvI = readFileSync(r.json.arquivo_csv, "utf8");
+assert.ok(/isenção da base ""00 - Nenhum"" \(id 3\)/.test(csvI) && !/undefined/.test(csvI) && /desconto de valor fixo recalculado/.test(csvI), csvI);
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.81" }, confirmar: true });
+assert.ok(!r.err, r.text);  // de novo com isenção já nula: nada a normalizar além do histórico
+// fora das regras: isenção 5 → null; desconto percentual; diferença > 0,01; valor em R$ mudou
+prep(5, { tipo: "valor_fixo" }); flags.normaliza.set(102, { isencao: 5 });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.82" }, confirmar: true });
+assert.ok(r.err && r.json.divergencias.some(d => /id_isencao_base_calculo/.test(d.campo)), r.text);
+prep(3, { tipo: "percentual" }); flags.normaliza.set(102, { desconto: "16.675" });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.83" }, confirmar: true });
+assert.ok(r.err && r.json.divergencias.some(d => /porcentagem/.test(d.campo)), "desconto percentual não é normalização");
+prep(3, { tipo: "valor_fixo" }); flags.normaliza.set(102, { desconto: "16.5" });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.84" }, confirmar: true });
+assert.ok(r.err && r.json.divergencias.some(d => /porcentagem/.test(d.campo)), "diferença > 0,01 p.p.");
+prep(3, { tipo: "valor_fixo" }); flags.normaliza.set(102, { desconto: "16.675", descontoValor: "21" });
+r = await call(c, "hubsoft_plano_composicao_editar", { servidor: "base_pj", id_servico: 102, id_composicao: 6001, alteracoes: { pis: "0.85" }, confirmar: true });
+assert.ok(r.err && r.json.divergencias.some(d => /valor_desconto/.test(d.campo)), "valor em R$ mudou");
 flags.normaliza.clear();
 
 // max_planos: divide em chamadas

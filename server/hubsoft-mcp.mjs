@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.16.2 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.16.3 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __create = Object.create;
@@ -40718,8 +40718,25 @@ function normalizarPlano(o, chave2 = "", dentroDeItem = false) {
 }
 var IBS_CBS_LIMPOS = /* @__PURE__ */ new Set(["id_cst_tributacao_ibs_cbs", "cst_tributacao_ibs_cbs", "id_cclass_tributacao", "cclass_tributacao", "percentual_cbs", "percentual_ibs_uf", "percentual_ibs_mun"]);
 var zerado = (v) => v === null || v === void 0 || v === "" || v === 0;
-function classificarNormalizacao(d, original, ctx) {
+var ISENCAO_NENHUMA = 3;
+function classificarNormalizacao(d, original, ctx, relido) {
   if (/^servico_historico(\.|$)/.test(d.campo)) return "hist\xF3rico do plano (entrada nova)";
+  const mz = d.campo.match(/^servico_composicao\.(\d+)\.(id_isencao_base_calculo|isencao_base_calculo)$/);
+  if (mz && zerado(d.depois)) {
+    const ordenados = [...composicao(original)].sort((x, y) => Number(x?.id_composicao ?? 0) - Number(y?.id_composicao ?? 0));
+    const item = ordenados[Number(mz[1])];
+    if (item && Number(item.id_isencao_base_calculo) === ISENCAO_NENHUMA)
+      return `isen\xE7\xE3o da base "00 - Nenhum" (id ${ISENCAO_NENHUMA}) gravada como vazia`;
+  }
+  const md = d.campo.match(/^servico_desconto\.(\d+)\.porcentagem$/);
+  if (md) {
+    const idx = Number(md[1]);
+    const antes = (original?.servico_desconto ?? [])[idx];
+    const depois = (relido?.servico_desconto ?? [])[idx];
+    const pa = num3(d.antes), pd = num3(d.depois);
+    if (antes && depois && antes.tipo_desconto === "valor_fixo" && depois.tipo_desconto === "valor_fixo" && pa !== null && pd !== null && Math.abs(pa - pd) <= 0.01 + 1e-9 && num3(antes.valor_desconto) === num3(depois.valor_desconto))
+      return `percentual do desconto de valor fixo recalculado (${pa} \u2192 ${pd}; R$ ${num3(antes.valor_desconto)} igual)`;
+  }
   const mi = d.campo.match(/^servico_composicao\.(\d+)\.([a-z_]+)$/);
   if (mi && IBS_CBS_LIMPOS.has(mi[2]) && zerado(d.depois)) {
     const ordenados = [...composicao(original)].sort((x, y) => Number(x?.id_composicao ?? 0) - Number(y?.id_composicao ?? 0));
@@ -40756,7 +40773,7 @@ async function gravarPlano(hs, id, original, alterado, registro, ctx = {}) {
       const div = [];
       const norm = [];
       for (const d of real) {
-        const regra = esp.has(d.campo) ? void 0 : classificarNormalizacao(d, original, ctx);
+        const regra = esp.has(d.campo) ? void 0 : classificarNormalizacao(d, original, ctx, relido.servico);
         if (regra) norm.push({ campo: d.campo, antes: d.antes, depois: d.depois, regra });
         else if (!esp.has(d.campo)) div.push({ campo: d.campo, motivo: "mudou sem ser pedido", antes: d.antes, depois: d.depois });
         else if (JSON.stringify(esp.get(d.campo)) !== JSON.stringify(d.depois)) div.push({ campo: d.campo, motivo: "valor diferente do pedido", esperado: esp.get(d.campo), depois: d.depois });
@@ -40942,7 +40959,7 @@ function registerEscritaPlanos(server, hs) {
           const g = await gravarPlano(hs, id, lido.servico, p.depois, { ferramenta: "hubsoft_plano_composicao_editar_lote", itens: ids, alteracoes: a.alteracoes }, { itensPedidos: ids, listas: lido.listas });
           const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
           const status = !g.sucesso ? "erro" : divergente ? "divergente" : "ok";
-          const normalizacoes = (g.normalizacoes ?? []).map((n) => `${n.campo}: ${JSON.stringify(n.antes)} \u2192 ${JSON.stringify(n.depois)} (${n.regra})`).join(" | ");
+          const normalizacoes = (g.normalizacoes ?? []).map((n) => `${n.campo}: ${n.antes === void 0 ? "\u2014" : JSON.stringify(n.antes)} \u2192 ${n.depois === void 0 ? "\u2014" : JSON.stringify(n.depois)} (${n.regra})`).join(" | ");
           for (const m of p.mudancas)
             for (const d of m.diff)
               linhas.push({ id_servico: id, plano: lido.servico.descricao, id_composicao: m.id_composicao, item: m.item, campo: d.campo, antes: d.antes, depois: d.depois, status, normalizacoes, backup: g.backup });
@@ -41460,7 +41477,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.16.2";
+var VERSION = "0.16.3";
 
 // src/multi.ts
 function diagnosticoVariaveis() {

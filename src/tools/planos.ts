@@ -792,6 +792,8 @@ export function normalizarPlano(o: any, chave = "", dentroDeItem = false): any {
 /** Campos IBS/CBS que o Hubsoft limpa em itens que não são NFCom (incluir_nfcom=false). */
 const IBS_CBS_LIMPOS = new Set(["id_cst_tributacao_ibs_cbs", "cst_tributacao_ibs_cbs", "id_cclass_tributacao", "cclass_tributacao", "percentual_cbs", "percentual_ibs_uf", "percentual_ibs_mun"]);
 const zerado = (v: unknown) => v === null || v === undefined || v === "" || v === 0;
+/** id_isencao_base_calculo "00 - Nenhum" (mesmo id nas bases PF, PJ e VTAL). */
+const ISENCAO_NENHUMA = 3;
 
 export interface ContextoConferencia {
   /** id_composicao dos itens que foram pedidos (nunca contam como normalização). */
@@ -806,10 +808,30 @@ export interface ContextoConferencia {
  *  2. campos IBS/CBS zerados em item que não é NFCom e tem incluir_nfcom=false, se não for item pedido;
  *  3. id_perfil_migracao_servico (no plano ou em servico_contrato.*.servico) zerado quando o id antigo
  *     não existe em perfis_migracao_servico do /edit (referência a perfil inexistente).
+ *  4. id_isencao_base_calculo 3 ("00 - Nenhum") → null (o objeto isencao_base_calculo some junto);
+ *  5. servico_desconto.*.porcentagem de desconto de valor fixo recalculado (≤ 0,01 p.p., valor em R$ igual).
  * Devolve a descrição da regra aplicada, ou undefined se a diferença não é uma normalização conhecida.
  */
-export function classificarNormalizacao(d: { campo: string; antes: unknown; depois: unknown }, original: any, ctx: ContextoConferencia): string | undefined {
+export function classificarNormalizacao(d: { campo: string; antes: unknown; depois: unknown }, original: any, ctx: ContextoConferencia, relido?: any): string | undefined {
   if (/^servico_historico(\.|$)/.test(d.campo)) return "histórico do plano (entrada nova)";
+  // 4. isenção da base de cálculo: id 3 ("00 - Nenhum", igual nas três bases) → null é equivalente.
+  const mz = d.campo.match(/^servico_composicao\.(\d+)\.(id_isencao_base_calculo|isencao_base_calculo)$/);
+  if (mz && zerado(d.depois)) {
+    const ordenados = [...composicao(original)].sort((x, y) => Number(x?.id_composicao ?? 0) - Number(y?.id_composicao ?? 0));
+    const item = ordenados[Number(mz[1])];
+    if (item && Number(item.id_isencao_base_calculo) === ISENCAO_NENHUMA)
+      return `isenção da base "00 - Nenhum" (id ${ISENCAO_NENHUMA}) gravada como vazia`;
+  }
+  // 5. desconto de valor fixo: o Hubsoft recalcula e arredonda o percentual; vale se ≤ 0,01 p.p. e o valor em R$ não mudou.
+  const md = d.campo.match(/^servico_desconto\.(\d+)\.porcentagem$/);
+  if (md) {
+    const idx = Number(md[1]);
+    const antes = (original?.servico_desconto ?? [])[idx];
+    const depois = (relido?.servico_desconto ?? [])[idx];
+    const pa = num(d.antes), pd = num(d.depois);
+    if (antes && depois && antes.tipo_desconto === "valor_fixo" && depois.tipo_desconto === "valor_fixo" && pa !== null && pd !== null && Math.abs(pa - pd) <= 0.01 + 1e-9 && num(antes.valor_desconto) === num(depois.valor_desconto))
+      return `percentual do desconto de valor fixo recalculado (${pa} → ${pd}; R$ ${num(antes.valor_desconto)} igual)`;
+  }
   const mi = d.campo.match(/^servico_composicao\.(\d+)\.([a-z_]+)$/);
   if (mi && IBS_CBS_LIMPOS.has(mi[2]) && zerado(d.depois)) {
     const ordenados = [...composicao(original)].sort((x, y) => Number(x?.id_composicao ?? 0) - Number(y?.id_composicao ?? 0));
@@ -862,7 +884,7 @@ export async function gravarPlano(hs: HubsoftClient, id: number, original: any, 
       const div: NonNullable<Gravacao["divergencias"]> = [];
       const norm: NonNullable<Gravacao["normalizacoes"]> = [];
       for (const d of real) {
-        const regra = esp.has(d.campo) ? undefined : classificarNormalizacao(d, original, ctx);
+        const regra = esp.has(d.campo) ? undefined : classificarNormalizacao(d, original, ctx, relido.servico);
         if (regra) norm.push({ campo: d.campo, antes: d.antes, depois: d.depois, regra });
         else if (!esp.has(d.campo)) div.push({ campo: d.campo, motivo: "mudou sem ser pedido", antes: d.antes, depois: d.depois });
         else if (JSON.stringify(esp.get(d.campo)) !== JSON.stringify(d.depois)) div.push({ campo: d.campo, motivo: "valor diferente do pedido", esperado: esp.get(d.campo), depois: d.depois });
@@ -1063,7 +1085,7 @@ function registerEscritaPlanos(server: McpServer, hs: HubsoftClient) {
           const g = await gravarPlano(hs, id, lido.servico, p.depois, { ferramenta: "hubsoft_plano_composicao_editar_lote", itens: ids, alteracoes: a.alteracoes }, { itensPedidos: ids, listas: lido.listas });
           const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
           const status = !g.sucesso ? "erro" : divergente ? "divergente" : "ok";
-          const normalizacoes = (g.normalizacoes ?? []).map((n) => `${n.campo}: ${JSON.stringify(n.antes)} → ${JSON.stringify(n.depois)} (${n.regra})`).join(" | ");
+          const normalizacoes = (g.normalizacoes ?? []).map((n) => `${n.campo}: ${n.antes === undefined ? "—" : JSON.stringify(n.antes)} → ${n.depois === undefined ? "—" : JSON.stringify(n.depois)} (${n.regra})`).join(" | ");
           for (const m of p.mudancas)
             for (const d of m.diff)
               linhas.push({ id_servico: id, plano: lido.servico.descricao, id_composicao: m.id_composicao, item: m.item, campo: d.campo, antes: d.antes, depois: d.depois, status, normalizacoes, backup: g.backup });
