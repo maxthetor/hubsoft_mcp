@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.16.3 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.17.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __defProp = Object.defineProperty;
@@ -2838,21 +2838,21 @@ var asciiTabOrNewline = /[\t\n\r]/g;
 function stripTabAndNewline(value) {
   return value.replace(asciiTabOrNewline, "");
 }
-function urlHostnameOk(url3, hostname3) {
+function urlHostnameOk(url4, hostname3) {
   hostname3.lastIndex = 0;
-  return hostname3.test(url3.hostname);
+  return hostname3.test(url4.hostname);
 }
-function urlProtocolOk(url3, protocol) {
+function urlProtocolOk(url4, protocol) {
   protocol.lastIndex = 0;
-  return protocol.test(url3.protocol.endsWith(":") ? url3.protocol.slice(0, -1) : url3.protocol);
+  return protocol.test(url4.protocol.endsWith(":") ? url4.protocol.slice(0, -1) : url4.protocol);
 }
 var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
   $ZodStringFormat.init(inst, def);
   inst._zod.check = (payload) => {
     try {
       const trimmed = payload.value.trim();
-      const url3 = validateURL(trimmed, def);
-      if (url3 === URL_BAD_FORMAT) {
+      const url4 = validateURL(trimmed, def);
+      if (url4 === URL_BAD_FORMAT) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -2863,7 +2863,7 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
         });
         return;
       }
-      if (url3 === URL_UNPARSEABLE) {
+      if (url4 === URL_UNPARSEABLE) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -2873,11 +2873,11 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
         });
         return;
       }
-      if (url3 === true) {
+      if (url4 === true) {
         payload.value = stripTabAndNewline(trimmed);
         return;
       }
-      if (def.hostname && !urlHostnameOk(url3, def.hostname)) {
+      if (def.hostname && !urlHostnameOk(url4, def.hostname)) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -2888,7 +2888,7 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
           continue: !def.abort
         });
       }
-      if (def.protocol && !urlProtocolOk(url3, def.protocol)) {
+      if (def.protocol && !urlProtocolOk(url4, def.protocol)) {
         payload.issues.push({
           code: "invalid_format",
           format: "url",
@@ -2899,7 +2899,7 @@ var $ZodURL = /* @__PURE__ */ $constructor("$ZodURL", (inst, def) => {
           continue: !def.abort
         });
       }
-      payload.value = def.normalize ? url3.href : stripTabAndNewline(trimmed);
+      payload.value = def.normalize ? url4.href : stripTabAndNewline(trimmed);
       return;
     } catch (_) {
       payload.issues.push({
@@ -19895,13 +19895,13 @@ function lerArquivo(caminho) {
   }));
 }
 function lerSlot(prefixo, origem) {
-  const url3 = env(`${prefixo}URL`);
-  if (!url3) return void 0;
+  const url4 = env(`${prefixo}URL`);
+  if (!url4) return void 0;
   return {
     origem,
     nome: env(`${prefixo}NOME`),
     descricao: env(`${prefixo}DESCRICAO`),
-    url: url3,
+    url: url4,
     client_id: env(`${prefixo}CLIENT_ID`),
     client_secret: env(`${prefixo}CLIENT_SECRET`),
     usuario: env(`${prefixo}USERNAME`),
@@ -20506,7 +20506,7 @@ var HubsoftClient = class {
   async loginNavegador() {
     const ja = this.salvoValido();
     if (ja) return ja;
-    const { url: url3, concluido } = await solicitarNaPagina({
+    const { url: url4, concluido } = await solicitarNaPagina({
       chave: this.chave,
       base: this.cfg.nome,
       host: new URL(this.cfg.baseUrl).host,
@@ -20527,7 +20527,7 @@ var HubsoftClient = class {
     if (ok2 === true) return this.salvoValido() ?? this.token;
     if (ok2 === false) return void 0;
     throw new HubsoftError(
-      `Login 2FA pendente na base ${this.cfg.nome}: abri uma p\xE1gina no navegador para o usu\xE1rio digitar o c\xF3digo do app autenticador. Se ela n\xE3o abriu, o link \xE9 ${url3} . Mostre o link ao usu\xE1rio; depois que ele conectar, repita a consulta (o acesso fica salvo e o c\xF3digo n\xE3o \xE9 pedido de novo).`,
+      `Login 2FA pendente na base ${this.cfg.nome}: abri uma p\xE1gina no navegador para o usu\xE1rio digitar o c\xF3digo do app autenticador. Se ela n\xE3o abriu, o link \xE9 ${url4} . Mostre o link ao usu\xE1rio; depois que ele conectar, repita a consulta (o acesso fica salvo e o c\xF3digo n\xE3o \xE9 pedido de novo).`,
       401
     );
   }
@@ -20587,11 +20587,11 @@ var HubsoftClient = class {
     return this.situacaoToken();
   }
   async request(method, path, opts = {}) {
-    const url3 = new URL(this.cfg.baseUrl + (path.startsWith("/") ? path : `/${path}`));
+    const url4 = new URL(this.cfg.baseUrl + (path.startsWith("/") ? path : `/${path}`));
     for (const [k, v] of Object.entries(opts.query ?? {})) {
-      if (v !== void 0 && v !== null && v !== "") url3.searchParams.set(k, String(v));
+      if (v !== void 0 && v !== null && v !== "") url4.searchParams.set(k, String(v));
     }
-    const doFetch = async (force) => fetch(url3, {
+    const doFetch = async (force) => fetch(url4, {
       method,
       headers: {
         Accept: "application/json",
@@ -20617,11 +20617,11 @@ var HubsoftClient = class {
    * - demais códigos: sem nova tentativa.
    */
   async raw(method, path, opts = {}) {
-    const url3 = new URL(this.cfg.baseUrl + (path.startsWith("/") ? path : `/${path}`));
+    const url4 = new URL(this.cfg.baseUrl + (path.startsWith("/") ? path : `/${path}`));
     for (const [k, v] of Object.entries(opts.query ?? {})) {
-      if (v !== void 0 && v !== null && v !== "") url3.searchParams.set(k, String(v));
+      if (v !== void 0 && v !== null && v !== "") url4.searchParams.set(k, String(v));
     }
-    const enviar = async (force) => fetch(url3, {
+    const enviar = async (force) => fetch(url4, {
       method,
       headers: {
         Accept: "application/json",
@@ -20642,7 +20642,7 @@ var HubsoftClient = class {
       const h = Number(res.headers.get("retry-after"));
       retryAfter = Number(body?.retry_after ?? (Number.isFinite(h) ? h : void 0)) || void 0;
     }
-    return { status: res.status, ok: res.ok, url: url3.toString(), body, retryAfter, ...tokenRenovado ? { tokenRenovado } : {} };
+    return { status: res.status, ok: res.ok, url: url4.toString(), body, retryAfter, ...tokenRenovado ? { tokenRenovado } : {} };
   }
   get(path, query) {
     return this.request("GET", path, { query });
@@ -24410,6 +24410,7 @@ function registerNotas(server, hs) {
     }
   );
   if (hs.config.readOnly) return;
+  registerNfseAtualizar(server, hs);
   server.registerTool(
     "hubsoft_nota_emitir",
     {
@@ -24544,6 +24545,142 @@ function registerNotas(server, hs) {
     }
   );
 }
+var STATUS_NFSE = ["pendente", "em_transmissao", "transmitido", "autorizado", "rejeitado", "em_cancelamento", "cancelamento_transmitido", "cancelamento_rejeitado", "cancelado"];
+var CAMPOS_NFSE = ["id_externo", "numero", "serie", "data_emissao", "lote_rps", "link_pdf", "link_xml", "link_prefeitura", "status", "codigo_verificacao"];
+var url3 = external_exports.string().url().max(1e3);
+var ALTERACOES_NFSE = external_exports.object({
+  id_externo: external_exports.string().max(255).optional(),
+  numero: external_exports.string().max(60).optional(),
+  serie: external_exports.string().max(20).optional(),
+  data_emissao: external_exports.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, "Formato Y-m-d H:i:s").optional(),
+  lote_rps: external_exports.string().max(60).optional(),
+  link_pdf: url3.optional(),
+  link_xml: url3.optional(),
+  link_prefeitura: url3.optional(),
+  status: external_exports.enum(STATUS_NFSE).optional(),
+  codigo_verificacao: external_exports.string().max(255).optional()
+}).strict();
+async function lerNfse(hs, id) {
+  const lista = await empresas(hs);
+  for (const e of lista) {
+    await vez(hs.config.baseUrl);
+    try {
+      const r = await hs.get(`${API}/nota_fiscal/nfse`, {
+        id_nfse: id,
+        tipo_data: "data_cadastro",
+        data_inicio: "2020-01-01",
+        data_fim: hoje(),
+        documento: String(e.cnpj ?? "").replace(/\D/g, ""),
+        pagina: 0,
+        itens_por_pagina: 1
+      });
+      const n2 = (r?.nfses ?? []).find((x) => Number(x.id_nfse) === id);
+      if (n2) return { nota: n2, empresa: e, fonte: "API oficial (nota_fiscal/nfse)" };
+    } catch {
+    }
+  }
+  const t = await interno(hs, "GET", `nota_fiscal/nfse/${id}`);
+  const n = t.ok ? t.body?.nfse ?? t.body?.data ?? (t.body?.id_nfse ? t.body : void 0) : void 0;
+  if (n && Number(n.id_nfse) === id) return { nota: n, fonte: "tela (nota_fiscal/nfse/{id})" };
+  return { erro: `NFS-e ${id} n\xE3o encontrada nesta base (API oficial em ${lista.length} empresa(s) e tela: HTTP ${t.status}).` };
+}
+var valoresNfse = (n) => ({
+  ...Object.fromEntries(CAMPOS_NFSE.map((k) => [k, n?.[k] ?? null])),
+  id_externo2: n?.id_externo2 ?? null
+});
+function registerNfseAtualizar(server, hs) {
+  server.registerTool(
+    "hubsoft_nfse_atualizar",
+    {
+      title: "Atualizar dados de uma NFS-e (API oficial)",
+      description: "ESCRITA, API oficial. Atualiza o registro de UMA NFS-e no Hubsoft (PUT /api/v1/integracao/nota_fiscal/nfse/{id_nfse}), \xFAtil para quem emite em sistema pr\xF3prio ou corrige status: id_externo, numero, serie, data_emissao (Y-m-d H:i:s), lote_rps, link_pdf, link_xml, link_prefeitura, status (pendente, em_transmissao, transmitido, autorizado, rejeitado, em_cancelamento, cancelamento_transmitido, cancelamento_rejeitado, cancelado) e codigo_verificacao; `id_externo2` opcional (PUT .../update_id_externo2/{id}). N\xC3O transmite nada \xE0 prefeitura: s\xF3 muda o registro no Hubsoft. confirmar=false (padr\xE3o): l\xEA a nota e mostra o diff antes \u2192 depois. confirmar=true: grava, rel\xEA e confere. Trava: recusa mexer em nota 'autorizado' com n\xFAmero ou c\xF3digo de verifica\xE7\xE3o, salvo forcar=true. Exige uma \xFAnica base.",
+      inputSchema: {
+        id_nfse: external_exports.number().int().positive(),
+        alteracoes: ALTERACOES_NFSE.optional().describe("S\xF3 os campos a mudar (lista branca)."),
+        id_externo2: external_exports.string().max(255).optional().describe("Atualiza tamb\xE9m o id_externo2 (rota pr\xF3pria)."),
+        forcar: external_exports.boolean().optional().describe("Permite alterar nota autorizada com n\xFAmero/c\xF3digo de verifica\xE7\xE3o. Use s\xF3 com pedido expl\xEDcito."),
+        confirmar: external_exports.boolean().optional().describe("false (padr\xE3o) = s\xF3 simula. true = grava.")
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async ({ id_nfse, alteracoes, id_externo2, forcar, confirmar: confirmar2 }) => {
+      try {
+        const alt = Object.fromEntries(Object.entries(alteracoes ?? {}).filter(([, v]) => v !== void 0));
+        if (!Object.keys(alt).length && id_externo2 === void 0) return responder(hs, { erro: "Informe alteracoes e/ou id_externo2." }, true);
+        const lido = await lerNfse(hs, id_nfse);
+        if (!lido.nota) return responder(hs, { erro: lido.erro }, true);
+        const antes = valoresNfse(lido.nota);
+        const depois = { ...antes, ...alt, ...id_externo2 !== void 0 ? { id_externo2 } : {} };
+        const mudancas = Object.keys(depois).filter((k) => String(antes[k] ?? "") !== String(depois[k] ?? "")).map((k) => ({ campo: k, antes: antes[k], depois: depois[k] }));
+        const bloqueios = [];
+        if (!mudancas.length) bloqueios.push("Nada muda: os valores pedidos j\xE1 s\xE3o os atuais.");
+        const autorizadaReal = antes.status === "autorizado" && Boolean(antes.numero || antes.codigo_verificacao);
+        if (autorizadaReal && mudancas.length && !forcar)
+          bloqueios.push(`A NFS-e ${id_nfse} est\xE1 'autorizado' com n\xFAmero ${antes.numero ?? "-"}${antes.codigo_verificacao ? " e c\xF3digo de verifica\xE7\xE3o" : ""}: alterar pode 'desautorizar' uma nota real no Hubsoft. S\xF3 com forcar=true e pedido expl\xEDcito.`);
+        const nota = {
+          id_nfse,
+          numero: antes.numero,
+          status: antes.status,
+          valor: lido.nota.valor ?? null,
+          data_emissao: antes.data_emissao,
+          prestador: lido.nota.prestador?.nome_razaosocial ?? lido.empresa?.nome_razaosocial ?? null,
+          tomador: lido.nota.tomador?.nome_razaosocial ?? lido.nota.cliente?.nome_razaosocial ?? null,
+          lida_por: lido.fonte
+        };
+        const avisos = ["S\xF3 muda o registro no Hubsoft; nada \xE9 enviado \xE0 prefeitura nem ao provedor de NFS-e."];
+        const requisicoes = [
+          ...Object.keys(alt).length ? [{ metodo: "PUT", url: `${hs.config.baseUrl}${API}/nota_fiscal/nfse/${id_nfse}`, corpo: alt }] : [],
+          ...id_externo2 !== void 0 ? [{ metodo: "PUT", url: `${hs.config.baseUrl}${API}/nota_fiscal/nfse/update_id_externo2/${id_nfse}`, corpo: { id_externo2 } }] : []
+        ];
+        if (!confirmar2 || bloqueios.length) {
+          return responder(hs, {
+            modo: "simulacao",
+            nada_foi_enviado: true,
+            ...bloqueios.length ? { bloqueado: bloqueios } : {},
+            nota,
+            diff: mudancas,
+            requisicoes_que_seriam_enviadas: requisicoes,
+            avisos,
+            ...bloqueios.length ? {} : { para_executar: "Mostre o diff ao usu\xE1rio; com OK expl\xEDcito, repita com confirmar=true." }
+          }, Boolean(confirmar2 && bloqueios.length));
+        }
+        const resultados = [];
+        let falhou = false;
+        if (Object.keys(alt).length) {
+          await vez(hs.config.baseUrl);
+          const r = await hs.raw("PUT", `${API}/nota_fiscal/nfse/${id_nfse}`, { body: alt });
+          const ok2 = r.ok && r.body?.status === "success";
+          resultados.push({ rota: "nota_fiscal/nfse/{id}", http_status: r.status, sucesso: ok2, msg: r.body?.msg, ...r.body?.errors ? { errors: r.body.errors } : {}, ...r.status === 429 ? { retry_after: r.retryAfter } : {} });
+          falhou = !ok2;
+        }
+        if (!falhou && id_externo2 !== void 0) {
+          await vez(hs.config.baseUrl);
+          const r = await hs.raw("PUT", `${API}/nota_fiscal/nfse/update_id_externo2/${id_nfse}`, { body: { id_externo2 } });
+          const ok2 = r.ok && r.body?.status === "success";
+          resultados.push({ rota: "nota_fiscal/nfse/update_id_externo2/{id}", http_status: r.status, sucesso: ok2, msg: r.body?.msg, ...r.body?.errors ? { errors: r.body.errors } : {} });
+          falhou = !ok2;
+        }
+        const relido = await lerNfse(hs, id_nfse);
+        const agora = relido.nota ? valoresNfse(relido.nota) : void 0;
+        const naoAplicados = agora ? mudancas.filter((m) => String(agora[m.campo] ?? "") !== String(m.depois ?? "")).map((m) => m.campo) : mudancas.map((m) => m.campo);
+        const registro = { ferramenta: "hubsoft_nfse_atualizar", id_nfse, alteracoes: alt, id_externo2, forcar: Boolean(forcar), antes, resultados, depois: agora, nao_aplicados: naoAplicados };
+        auditar(hs, registro);
+        return responder(hs, {
+          modo: "execucao",
+          resultados,
+          ...falhou ? { observacao: "O Hubsoft recusou; nada foi repetido." } : {},
+          diff_real: agora ? mudancas.map((m) => ({ ...m, relido: agora[m.campo] })) : void 0,
+          ...naoAplicados.length ? { nao_aplicados: naoAplicados } : {},
+          nota: { ...nota, status: agora?.status ?? nota.status },
+          avisos,
+          ...registro.aviso_auditoria ? { aviso_auditoria: registro.aviso_auditoria } : {}
+        }, falhou || naoAplicados.length > 0);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+}
 
 // src/registry.ts
 function collectTools(hs) {
@@ -24571,7 +24708,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.16.3";
+var VERSION = "0.17.0";
 
 // src/multi.ts
 function diagnosticoVariaveis() {

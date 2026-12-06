@@ -28,6 +28,7 @@ export const INSTRUCTIONS =
   "Notas fiscais: liste e confira pela API oficial (hubsoft_notas_listar, hubsoft_notas_cliente); dados que ela não tem, hubsoft_consulta_tela. " +
   "Emissão (hubsoft_nota_emitir, rotas internas, IRREVERSÍVEL): simule, mostre cobranças e total, e só emita com OK explícito e confirmar_valor_total; " +
   "nunca repita uma emissão sem conferir antes. " +
+  "hubsoft_nfse_atualizar (API oficial) corrige o registro de uma NFS-e no Hubsoft (status, número, links…), sem transmitir à prefeitura: simule, mostre o diff e grave só com OK; forcar=true em nota autorizada só com pedido explícito. " +
   "Composição fiscal dos planos (rotas internas): hubsoft_plano_ler mostra o estado, hubsoft_plano_opcoes os ids válidos, " +
   "hubsoft_plano_auditar_fiscal aponta problemas (nunca altera); para editar, simule hubsoft_plano_composicao_editar " +
   "(ou _lote para vários planos) com confirmar=false, mostre o diff e só grave com OK explícito; decisões tributárias são do usuário/contabilidade. " +

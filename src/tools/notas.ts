@@ -354,6 +354,8 @@ export function registerNotas(server: McpServer, hs: HubsoftClient) {
 
   if (hs.config.readOnly) return;
 
+  registerNfseAtualizar(server, hs);
+
   server.registerTool(
     "hubsoft_nota_emitir",
     {
@@ -497,6 +499,155 @@ export function registerNotas(server: McpServer, hs: HubsoftClient) {
           avisos,
           ...(registro.aviso_auditoria ? { aviso_auditoria: registro.aviso_auditoria } : {}),
         }, !sucesso);
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+}
+
+// ---------------------------------------------------------------- NFS-e: atualizar (API oficial, escrita)
+
+export const STATUS_NFSE = ["pendente", "em_transmissao", "transmitido", "autorizado", "rejeitado", "em_cancelamento", "cancelamento_transmitido", "cancelamento_rejeitado", "cancelado"] as const;
+const CAMPOS_NFSE = ["id_externo", "numero", "serie", "data_emissao", "lote_rps", "link_pdf", "link_xml", "link_prefeitura", "status", "codigo_verificacao"] as const;
+const url = z.string().url().max(1000);
+export const ALTERACOES_NFSE = z
+  .object({
+    id_externo: z.string().max(255).optional(),
+    numero: z.string().max(60).optional(),
+    serie: z.string().max(20).optional(),
+    data_emissao: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, "Formato Y-m-d H:i:s").optional(),
+    lote_rps: z.string().max(60).optional(),
+    link_pdf: url.optional(),
+    link_xml: url.optional(),
+    link_prefeitura: url.optional(),
+    status: z.enum(STATUS_NFSE).optional(),
+    codigo_verificacao: z.string().max(255).optional(),
+  })
+  .strict();
+
+/** Lê uma NFS-e pelo id: API oficial (por empresa emitente, data_cadastro desde 2020); se não achar, GET da tela. */
+export async function lerNfse(hs: HubsoftClient, id: number): Promise<{ nota?: any; empresa?: any; fonte?: string; erro?: string }> {
+  const lista = await empresas(hs);
+  for (const e of lista) {
+    await vez(hs.config.baseUrl);
+    try {
+      const r: any = await hs.get(`${API}/nota_fiscal/nfse`, {
+        id_nfse: id, tipo_data: "data_cadastro", data_inicio: "2020-01-01", data_fim: hoje(),
+        documento: String(e.cnpj ?? "").replace(/\D/g, ""), pagina: 0, itens_por_pagina: 1,
+      });
+      const n = (r?.nfses ?? []).find((x: any) => Number(x.id_nfse) === id);
+      if (n) return { nota: n, empresa: e, fonte: "API oficial (nota_fiscal/nfse)" };
+    } catch {
+      /* tenta a próxima empresa */
+    }
+  }
+  const t = await interno(hs, "GET", `nota_fiscal/nfse/${id}`);
+  const n = t.ok ? (t.body?.nfse ?? t.body?.data ?? (t.body?.id_nfse ? t.body : undefined)) : undefined;
+  if (n && Number(n.id_nfse) === id) return { nota: n, fonte: "tela (nota_fiscal/nfse/{id})" };
+  return { erro: `NFS-e ${id} não encontrada nesta base (API oficial em ${lista.length} empresa(s) e tela: HTTP ${t.status}).` };
+}
+
+const valoresNfse = (n: any): Record<string, any> => ({
+  ...Object.fromEntries(CAMPOS_NFSE.map((k) => [k, n?.[k] ?? null])),
+  id_externo2: n?.id_externo2 ?? null,
+});
+
+function registerNfseAtualizar(server: McpServer, hs: HubsoftClient) {
+  server.registerTool(
+    "hubsoft_nfse_atualizar",
+    {
+      title: "Atualizar dados de uma NFS-e (API oficial)",
+      description:
+        "ESCRITA, API oficial. Atualiza o registro de UMA NFS-e no Hubsoft (PUT /api/v1/integracao/nota_fiscal/nfse/{id_nfse}), útil para " +
+        "quem emite em sistema próprio ou corrige status: id_externo, numero, serie, data_emissao (Y-m-d H:i:s), lote_rps, link_pdf, " +
+        "link_xml, link_prefeitura, status (pendente, em_transmissao, transmitido, autorizado, rejeitado, em_cancelamento, " +
+        "cancelamento_transmitido, cancelamento_rejeitado, cancelado) e codigo_verificacao; `id_externo2` opcional (PUT " +
+        ".../update_id_externo2/{id}). NÃO transmite nada à prefeitura: só muda o registro no Hubsoft. confirmar=false (padrão): lê a " +
+        "nota e mostra o diff antes → depois. confirmar=true: grava, relê e confere. Trava: recusa mexer em nota 'autorizado' com " +
+        "número ou código de verificação, salvo forcar=true. Exige uma única base.",
+      inputSchema: {
+        id_nfse: z.number().int().positive(),
+        alteracoes: ALTERACOES_NFSE.optional().describe("Só os campos a mudar (lista branca)."),
+        id_externo2: z.string().max(255).optional().describe("Atualiza também o id_externo2 (rota própria)."),
+        forcar: z.boolean().optional().describe("Permite alterar nota autorizada com número/código de verificação. Use só com pedido explícito."),
+        confirmar: z.boolean().optional().describe("false (padrão) = só simula. true = grava."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ id_nfse, alteracoes, id_externo2, forcar, confirmar }) => {
+      try {
+        const alt = Object.fromEntries(Object.entries(alteracoes ?? {}).filter(([, v]) => v !== undefined)) as Record<string, string>;
+        if (!Object.keys(alt).length && id_externo2 === undefined) return responder(hs, { erro: "Informe alteracoes e/ou id_externo2." }, true);
+        const lido = await lerNfse(hs, id_nfse);
+        if (!lido.nota) return responder(hs, { erro: lido.erro }, true);
+        const antes = valoresNfse(lido.nota);
+        const depois = { ...antes, ...alt, ...(id_externo2 !== undefined ? { id_externo2 } : {}) };
+        const mudancas = Object.keys(depois).filter((k) => String((antes as any)[k] ?? "") !== String((depois as any)[k] ?? "")).map((k) => ({ campo: k, antes: (antes as any)[k], depois: (depois as any)[k] }));
+        const bloqueios: string[] = [];
+        if (!mudancas.length) bloqueios.push("Nada muda: os valores pedidos já são os atuais.");
+        const autorizadaReal = antes.status === "autorizado" && Boolean(antes.numero || antes.codigo_verificacao);
+        if (autorizadaReal && mudancas.length && !forcar)
+          bloqueios.push(`A NFS-e ${id_nfse} está 'autorizado' com número ${antes.numero ?? "-"}${antes.codigo_verificacao ? " e código de verificação" : ""}: alterar pode 'desautorizar' uma nota real no Hubsoft. Só com forcar=true e pedido explícito.`);
+        const nota = {
+          id_nfse,
+          numero: antes.numero,
+          status: antes.status,
+          valor: lido.nota.valor ?? null,
+          data_emissao: antes.data_emissao,
+          prestador: lido.nota.prestador?.nome_razaosocial ?? lido.empresa?.nome_razaosocial ?? null,
+          tomador: lido.nota.tomador?.nome_razaosocial ?? lido.nota.cliente?.nome_razaosocial ?? null,
+          lida_por: lido.fonte,
+        };
+        const avisos = ["Só muda o registro no Hubsoft; nada é enviado à prefeitura nem ao provedor de NFS-e."];
+        const requisicoes = [
+          ...(Object.keys(alt).length ? [{ metodo: "PUT", url: `${hs.config.baseUrl}${API}/nota_fiscal/nfse/${id_nfse}`, corpo: alt }] : []),
+          ...(id_externo2 !== undefined ? [{ metodo: "PUT", url: `${hs.config.baseUrl}${API}/nota_fiscal/nfse/update_id_externo2/${id_nfse}`, corpo: { id_externo2 } }] : []),
+        ];
+        if (!confirmar || bloqueios.length) {
+          return responder(hs, {
+            modo: "simulacao",
+            nada_foi_enviado: true,
+            ...(bloqueios.length ? { bloqueado: bloqueios } : {}),
+            nota,
+            diff: mudancas,
+            requisicoes_que_seriam_enviadas: requisicoes,
+            avisos,
+            ...(bloqueios.length ? {} : { para_executar: "Mostre o diff ao usuário; com OK explícito, repita com confirmar=true." }),
+          }, Boolean(confirmar && bloqueios.length));
+        }
+
+        const resultados: any[] = [];
+        let falhou = false;
+        if (Object.keys(alt).length) {
+          await vez(hs.config.baseUrl);
+          const r = await hs.raw("PUT", `${API}/nota_fiscal/nfse/${id_nfse}`, { body: alt });
+          const ok2 = r.ok && r.body?.status === "success";
+          resultados.push({ rota: "nota_fiscal/nfse/{id}", http_status: r.status, sucesso: ok2, msg: r.body?.msg, ...(r.body?.errors ? { errors: r.body.errors } : {}), ...(r.status === 429 ? { retry_after: r.retryAfter } : {}) });
+          falhou = !ok2;
+        }
+        if (!falhou && id_externo2 !== undefined) {
+          await vez(hs.config.baseUrl);
+          const r = await hs.raw("PUT", `${API}/nota_fiscal/nfse/update_id_externo2/${id_nfse}`, { body: { id_externo2 } });
+          const ok2 = r.ok && r.body?.status === "success";
+          resultados.push({ rota: "nota_fiscal/nfse/update_id_externo2/{id}", http_status: r.status, sucesso: ok2, msg: r.body?.msg, ...(r.body?.errors ? { errors: r.body.errors } : {}) });
+          falhou = !ok2;
+        }
+        const relido = await lerNfse(hs, id_nfse);
+        const agora = relido.nota ? valoresNfse(relido.nota) : undefined;
+        const naoAplicados = agora ? mudancas.filter((m) => String((agora as any)[m.campo] ?? "") !== String(m.depois ?? "")).map((m) => m.campo) : mudancas.map((m) => m.campo);
+        const registro: Record<string, unknown> = { ferramenta: "hubsoft_nfse_atualizar", id_nfse, alteracoes: alt, id_externo2, forcar: Boolean(forcar), antes, resultados, depois: agora, nao_aplicados: naoAplicados };
+        auditar(hs, registro);
+        return responder(hs, {
+          modo: "execucao",
+          resultados,
+          ...(falhou ? { observacao: "O Hubsoft recusou; nada foi repetido." } : {}),
+          diff_real: agora ? mudancas.map((m) => ({ ...m, relido: (agora as any)[m.campo] })) : undefined,
+          ...(naoAplicados.length ? { nao_aplicados: naoAplicados } : {}),
+          nota: { ...nota, status: agora?.status ?? nota.status },
+          avisos,
+          ...(registro.aviso_auditoria ? { aviso_auditoria: registro.aviso_auditoria } : {}),
+        }, falhou || naoAplicados.length > 0);
       } catch (e) {
         return fail(e);
       }

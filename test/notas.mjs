@@ -18,7 +18,14 @@ const CLIENTE = { id_cliente: 10449, codigo_cliente: 11978, nome_razaosocial: "C
 const cob = (id, valor, desc) => ({ id_cobranca: id, valor_nota: valor, descricao_nota: desc, data_vencimento: "2026-11-10" });
 
 let reqs, flags;
-function reset() { reqs = []; flags = { estranho: false, mudarDepois: 0, carregarErro: false }; }
+let NFSES;
+function reset() {
+  reqs = []; flags = { estranho: false, mudarDepois: 0, carregarErro: false, putErro: false, putIgnora: false };
+  NFSES = {
+    7259: { id_nfse: 7259, numero: null, serie: "1", status: "transmitido", codigo_verificacao: null, id_externo: "abc", id_externo2: null, data_emissao: null, valor: "41.97", prestador: { nome_razaosocial: "SIGA DIGITAIS" }, tomador: { nome_razaosocial: "CLIENTE TESTE", cpf_cnpj: "98765432100" }, _cnpj: "22222222000191" },
+    7300: { id_nfse: 7300, numero: "1500", serie: "1", status: "autorizado", codigo_verificacao: "XYZ9", id_externo: null, id_externo2: null, data_emissao: "2026-11-10 10:00:00", valor: "10.00", _cnpj: "11111111000101" },
+  };
+}
 reset();
 
 function registros(body) {
@@ -50,6 +57,22 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", d => b += d);
     return send({ status: "success", clientes: ["95203", "10821"].includes(qs.get("termo_busca")) ? [CLIENTE] : [] });
   if (p === `${API}/cliente/nota_fiscal`)
     return send({ status: "success", cliente: { id_cliente: 10449 }, notas_fiscais: [{ id_nota_fiscal: 5, numero_nota: 9, tipo_documento_fiscal: { display: "0 - Fatura de Serviços" }, valor: "1", nota_fiscal_cobranca: [{ id_cobranca: 3 }] }], nfes: [], nfses: [], nfcoms: [] });
+  // NFS-e (API oficial): leitura por id_nfse + documento obrigatório; PUT de atualização
+  if (p === `${API}/nota_fiscal/nfse` && q.method === "GET") {
+    for (const k of ["data_inicio", "data_fim", "documento", "pagina", "itens_por_pagina"])
+      if (!qs.get(k)) return send({ status: "error", msg: "Erro de validação", errors: [`${k} obrigatório`] });
+    const n = NFSES[qs.get("id_nfse")];
+    const lista = n && n._cnpj === qs.get("documento") ? [Object.fromEntries(Object.entries(n).filter(([k]) => k !== "_cnpj"))] : [];
+    return send({ status: "success", paginacao: { total_registros: lista.length }, nfses: lista });
+  }
+  const pn = p.match(new RegExp(`^${API}/nota_fiscal/nfse/(update_id_externo2/)?(\\d+)$`));
+  if (pn && q.method === "PUT") {
+    const n = NFSES[pn[2]];
+    if (!n) return send({ status: "error", msg: "NFS-e não encontrada" }, 404);
+    if (flags.putErro) return send({ status: "error", msg: "Erro de validação", errors: ["status inválido"] }, 422);
+    if (!flags.putIgnora) Object.assign(n, pn[1] ? { id_externo2: body.id_externo2 } : body);
+    return send({ status: "success", msg: "Nota atualizada" });
+  }
   // rotas internas
   const m = p.match(/^\/api\/v1\/nota_fiscal\/(nfcom|nfse|telecom|nfe)(\/.*)?$/);
   if (m) {
@@ -219,6 +242,81 @@ r = await call(c, "hubsoft_nota_emitir", { ...NF, id_cliente_servico: 1 });
 assert.ok(r.err && /não encontrado/.test(r.text));
 r = await call(c, "hubsoft_nota_emitir", { ...NF, servidor: undefined });
 assert.ok(r.err);
+await c.close();
+
+// ---------------------------------------------------------------- hubsoft_nfse_atualizar
+c = await conectar();
+assert.ok(!(await c.listTools()).tools.some(t => t.name === "hubsoft_nfse_atualizar"), "escrita desligada por padrão");
+await c.close();
+c = await conectar({ HUBSOFT_PERMITIR_ESCRITA: "true" });
+const puts = () => reqs.filter(x => x.m === "PUT");
+const NS = { ...B, id_nfse: 7259 };
+
+// aceite: simulação transmitido → rejeitado
+reset();
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { status: "rejeitado" } });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.modo, "simulacao"); assert.equal(r.json.nada_foi_enviado, true);
+assert.deepEqual(r.json.diff, [{ campo: "status", antes: "transmitido", depois: "rejeitado" }]);
+assert.equal(r.json.requisicoes_que_seriam_enviadas[0].metodo, "PUT");
+assert.ok(r.json.requisicoes_que_seriam_enviadas[0].url.endsWith(`${API}/nota_fiscal/nfse/7259`));
+assert.equal(puts().length, 0, "simulação não grava");
+const leit = reqs.filter(x => x.p === `${API}/nota_fiscal/nfse`);
+assert.equal(leit.length, 2, "procura nas duas empresas (está na segunda)");
+assert.equal(leit[1].qs.id_nfse, "7259"); assert.equal(leit[1].qs.documento, "22222222000191");
+assert.ok(!r.text.includes("98765432100"), "CPF do tomador não aparece");
+
+// validações de entrada
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { status: "aprovado" } });
+assert.ok(r.err, "status fora da lista");
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { valor: "1" } });
+assert.ok(r.err, "campo fora da lista branca");
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { data_emissao: "2026-12-05" } });
+assert.ok(r.err, "data_emissao exige Y-m-d H:i:s");
+r = await call(c, "hubsoft_nfse_atualizar", NS);
+assert.ok(r.err && /Informe/.test(r.text));
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, servidor: undefined, alteracoes: { status: "rejeitado" } });
+assert.ok(r.err, "exige servidor");
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, servidor: "todos", alteracoes: { status: "rejeitado" } });
+assert.ok(r.err, "uma base só");
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, id_nfse: 1, alteracoes: { status: "rejeitado" } });
+assert.ok(r.err && /não encontrada/.test(r.text));
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { status: "transmitido" } });
+assert.ok(r.json.bloqueado.some(x => /Nada muda/.test(x)));
+
+// trava: autorizado com número/código
+reset();
+r = await call(c, "hubsoft_nfse_atualizar", { ...B, id_nfse: 7300, alteracoes: { status: "cancelado" }, confirmar: true });
+assert.ok(r.err && r.json.bloqueado.some(x => /forcar=true/.test(x)), r.text);
+assert.equal(puts().length, 0);
+r = await call(c, "hubsoft_nfse_atualizar", { ...B, id_nfse: 7300, alteracoes: { status: "cancelado" }, forcar: true, confirmar: true });
+assert.ok(!r.err, r.text); assert.equal(NFSES[7300].status, "cancelado");
+
+// execução + releitura + id_externo2 + auditoria
+reset();
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { status: "rejeitado", link_pdf: "https://x.test/a.pdf" }, id_externo2: "ext-2", confirmar: true });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.modo, "execucao");
+assert.deepEqual(puts().map(x => x.p), [`${API}/nota_fiscal/nfse/7259`, `${API}/nota_fiscal/nfse/update_id_externo2/7259`]);
+assert.deepEqual(puts()[0].body, { status: "rejeitado", link_pdf: "https://x.test/a.pdf" });
+assert.deepEqual(puts()[1].body, { id_externo2: "ext-2" });
+assert.ok(r.json.diff_real.every(d => String(d.relido) === String(d.depois)));
+assert.equal(r.json.nota.status, "rejeitado");
+let audN = readFileSync(auditoria, "utf8").trim().split("\n").map(JSON.parse).pop();
+assert.equal(audN.ferramenta, "hubsoft_nfse_atualizar"); assert.equal(audN.antes.status, "transmitido"); assert.equal(audN.depois.status, "rejeitado");
+assert.ok(!JSON.stringify(audN).includes("tok"), "sem token na auditoria");
+
+// Hubsoft recusa: sem nova tentativa e sem o PUT do id_externo2
+reset(); flags.putErro = true;
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { status: "rejeitado" }, id_externo2: "x", confirmar: true });
+assert.ok(r.err && /nada foi repetido/.test(r.text), r.text);
+assert.equal(puts().length, 1, "um PUT só, sem retry");
+assert.equal(NFSES[7259].status, "transmitido");
+
+// Hubsoft responde success mas não aplica: nao_aplicados
+reset(); flags.putIgnora = true;
+r = await call(c, "hubsoft_nfse_atualizar", { ...NS, alteracoes: { status: "rejeitado" }, confirmar: true });
+assert.ok(r.err); assert.deepEqual(r.json.nao_aplicados, ["status"]);
 await c.close();
 
 srv.close();

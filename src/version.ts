@@ -1,2 +1,2 @@
 // Gerado por scripts/version.mjs — não edite.
-export const VERSION = "0.16.3";
+export const VERSION = "0.17.0";

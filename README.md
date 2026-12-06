@@ -279,6 +279,7 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_equipamento_inativar` ✏️⚠️🔧 | Inativa (soft delete) um equipamento de conexão; recusa se houver serviços ligados, salvo `forcar=true` |
 | `hubsoft_equipamento_reativar` ✏️🔧 | Reativa um equipamento inativado (restore) |
 | `hubsoft_nota_emitir` ✏️⚠️🔧 | **Emite nota** (NFCom, NFS-e, telecom 21/22 ou NF-e 55) das cobranças de **um** serviço, pelas rotas da tela; simula primeiro e exige `confirmar_valor_total` |
+| `hubsoft_nfse_atualizar` ✏️⚠️ | Atualiza o registro de **uma** NFS-e no Hubsoft (status, número, série, links, código de verificação, `id_externo`/`id_externo2`) pela API oficial; diff, trava em nota autorizada |
 | `hubsoft_plano_composicao_editar` ✏️🔧 | Altera campos fiscais de **um** item da composição de **um** plano (lista branca, diff, backup, PUT, releitura e conferência) |
 | `hubsoft_plano_composicao_editar_lote` ✏️⚠️🔧 | Mesma alteração fiscal em vários planos (lista de itens ou itens apontados por uma regra da auditoria); um PUT por plano, para no primeiro erro, relatório CSV |
 | `hubsoft_plano_restaurar_backup` ✏️🔧 | Regrava um plano como estava num backup `backup_plano_*.json` |
@@ -401,6 +402,16 @@ Prefixo `/api/v1/` (fora de `/integracao`), mapeado no código da tela em 05/12/
 3. Recusa se o carregamento trouxer outro cliente (filtro não aplicado), se não houver cobrança, se passar de `max_cobrancas` (padrão 12) ou se houver mais de uma empresa e `id_empresa` não for informado.
 4. Simulação (padrão): cobranças, total, empresa e requisição. Para emitir: `confirmar=true` e `confirmar_valor_total` igual ao total; a ferramenta **recarrega** e recusa se a seleção mudou, envia **uma vez** e grava auditoria.
 5. Nota autorizada não se desfaz. Confira o resultado com `hubsoft_notas_listar` (status `rejeitada`, `timeout`, `efetivada`…).
+
+### Atualizar o registro de uma NFS-e (API oficial)
+
+`hubsoft_nfse_atualizar` usa `PUT /api/v1/integracao/nota_fiscal/nfse/{id_nfse}` (e, se pedir `id_externo2`, `PUT .../nfse/update_id_externo2/{id_nfse}`). Serve para quem emite a NFS-e em sistema próprio ou precisa corrigir o status no Hubsoft. **Não transmite nada à prefeitura.**
+
+- Campos aceitos (lista branca): `id_externo`, `numero`, `serie`, `data_emissao` (`Y-m-d H:i:s`), `lote_rps`, `link_pdf`, `link_xml`, `link_prefeitura`, `status` e `codigo_verificacao`. `status` só aceita: `pendente`, `em_transmissao`, `transmitido`, `autorizado`, `rejeitado`, `em_cancelamento`, `cancelamento_transmitido`, `cancelamento_rejeitado` e `cancelado`.
+- `confirmar=false` (padrão): lê a nota pela API oficial (`GET nota_fiscal/nfse?id_nfse=`, procurando em cada empresa emitente) e mostra o diff antes → depois e as requisições.
+- `confirmar=true`: um PUT por rota, sem nova tentativa; se o primeiro falhar, o do `id_externo2` não é enviado. Depois relê, confere campo a campo (`nao_aplicados`) e grava auditoria.
+- **Trava:** recusa alterar nota `autorizado` com número ou código de verificação, salvo `forcar=true` (evita "desautorizar" uma nota real).
+- Exige `servidor` com uma única base.
 
 ## Planos e composição fiscal 🔧
 
