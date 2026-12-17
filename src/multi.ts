@@ -32,6 +32,7 @@ const UMA_BASE_LEITURA = new Set([
   "hubsoft_notas_listar",
   "hubsoft_notas_cliente",
   "hubsoft_consulta_tela",
+  "hubsoft_interface_ler",
 ]);
 
 /** Ferramentas que alteram dados: exigem exatamente um servidor (IDs não valem entre bases). */

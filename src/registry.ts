@@ -14,6 +14,7 @@ import { registerLote } from "./tools/lote.js";
 import { registerEquipamento } from "./tools/equipamento.js";
 import { registerPlanos } from "./tools/planos.js";
 import { registerNotas } from "./tools/notas.js";
+import { registerInterfaces } from "./tools/interfaces.js";
 
 /** Definição de uma ferramenta, compartilhada entre o servidor MCP e a CLI. */
 export interface ToolDef {
@@ -57,5 +58,6 @@ export function collectTools(hs: HubsoftClient): ToolDef[] {
   registerEquipamento(collector, hs); // escrita (rotas internas): só com permissão
   registerNotas(collector, hs); // leitura: API oficial; emissão: rotas internas, só com permissão
   registerPlanos(collector, hs); // leitura/auditoria fiscal sempre; edição só com permissão (rotas internas)
+  registerInterfaces(collector, hs); // VLAN de PON GPON: leitura sempre; edição só com permissão (rotas internas)
   return defs;
 }

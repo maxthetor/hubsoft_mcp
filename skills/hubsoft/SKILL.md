@@ -69,7 +69,7 @@ Quando o login exige 2FA, o próprio MCP abre uma página no navegador (a CLI pe
 
 ## Ações que alteram dados
 
-Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar`, `plano_composicao_editar`, `plano_composicao_editar_lote`, `plano_restaurar_backup`, `nota_emitir` e `nfse_atualizar`. Fluxo obrigatório:
+Só existem com `HUBSOFT_PERMITIR_ESCRITA=true`: `desbloqueio_confianca`, `enviar_fatura_email` e as ferramentas de CPE (`configurar_autenticacao`, `vincular_cpe`, `desvincular_cpe`, `reiniciar_cpe`, `restaurar_cpe`, `cpe_gerenciar`), `vincular_lote`, `equipamento_inativar`/`equipamento_reativar`, `plano_composicao_editar`, `plano_composicao_editar_lote`, `plano_restaurar_backup`, `nota_emitir`, `nfse_atualizar`, `interface_vlan` e `interface_vlan_lote`. Fluxo obrigatório:
 
 1. Passe `servidor` com **uma** base: a base onde o cliente foi encontrado.
 2. Chame **sem** `confirmar`, que é a simulação. Mostre ao usuário o estado atual, a requisição, o efeito esperado e os avisos (CPE vinculada a outro serviço, `phy_addr` fora do inventário, serviço cancelado, rollback).
@@ -103,6 +103,16 @@ Corrigir o registro de uma NFS-e: `nfse_atualizar` (API oficial; status, número
 Em massa: `plano_composicao_editar_lote` (itens ou `usar_auditoria`), sempre simulando antes; mostre quantos planos/itens e os bloqueios; grave com `confirmar_planos` igual ao número da simulação e retome com `a_partir_de` se vier `retomar_a_partir_de`. Se parar num erro, mostre o motivo antes de retomar.
 
 `plano_auditar_fiscal` sem `ids_servico` varre todos os planos ativos e grava um CSV; se vier `retomar_a_partir_de`, repita com `a_partir_de`. Com mais de 5 planos a resposta é compacta (ids por regra + `sugestoes`); não peça `detalhar=true` para muitos planos, aponte o CSV. Nunca edite planos de outra base sem pedido do usuário. Alterar a composição muda só as próximas notas/faturas.
+
+## VLAN das interfaces GPON
+
+`interface_ler` (só leitura), `interface_vlan` e `interface_vlan_lote` (escrita) usam a rota interna `rede/interface_conexao/{id}` (não documentada) e exigem `servidor` com uma base. A API de integração e o GraphQL só leem interfaces.
+
+1. `interface_ler` e mostre nome, equipamento, chassi/slot/PON e a VLAN atual.
+2. `interface_vlan` com `vlan_nova` e `vlan_esperada` (a VLAN atual que o usuário espera) e `simular=true` (padrão); mostre o diff (só `interface_x.vlan` muda).
+3. Só com OK explícito, `simular=false`. Se vier `PULADO` (VLAN atual diferente ou já na nova), mostre o motivo; não troque `vlan_esperada` por conta própria. Se vier `DIVERGENTE`, mostre as divergências e o backup; não corrija sozinho.
+
+Em massa: o usuário coloca o CSV (`servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon`) em `HUBSOFT_EXPORT_DIR`. Rode `interface_vlan_lote` com `simular=true`, mostre a contagem por motivo e só depois `simular=false`. O lote para após 3 erros seguidos; se vier `retomar_a_partir_de`, mostre o motivo e repita com `a_partir_de`. Lembre que a VLAN no Hubsoft não reconfigura a OLT. Não abra os CSV de resultado na conversa; informe o caminho.
 
 ## Privacidade (LGPD)
 

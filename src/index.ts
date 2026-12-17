@@ -33,6 +33,9 @@ export const INSTRUCTIONS =
   "hubsoft_plano_auditar_fiscal aponta problemas (nunca altera); para editar, simule hubsoft_plano_composicao_editar " +
   "(ou _lote para vários planos) com confirmar=false, mostre o diff e só grave com OK explícito; decisões tributárias são do usuário/contabilidade. " +
   "Gravação divergente: não corrija sozinho; ofereça hubsoft_plano_restaurar_backup. " +
+  "VLAN de PON GPON (rota interna): hubsoft_interface_ler mostra a VLAN; para trocar, hubsoft_interface_vlan (uma) ou " +
+  "hubsoft_interface_vlan_lote (CSV em HUBSOFT_EXPORT_DIR) começam em simular=true; mostre o diff/contagem e só grave com OK explícito " +
+  "(simular=false). Não altere vlan_esperada/vlan_atual para forçar uma linha pulada. A VLAN no Hubsoft não reconfigura a OLT. " +
   "Dados de clientes são pessoais (LGPD): mostre apenas o necessário. " +
   "Quando o login exige 2FA, o próprio MCP abre uma página no navegador para o usuário digitar o código. " +
   "Se a resposta disser 'Login 2FA pendente', mostre o link ao usuário e repita a consulta depois que ele " +

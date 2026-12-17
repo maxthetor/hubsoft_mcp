@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.17.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.18.0 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __create = Object.create;
@@ -41588,6 +41588,429 @@ function registerNfseAtualizar(server, hs) {
   );
 }
 
+// src/tools/interfaces.ts
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { basename as basename3, dirname as dirname4, join as join6 } from "node:path";
+var ROTA_INTERFACE = "/api/v1/rede/interface_conexao";
+var ROTA_EQUIPAMENTO2 = "/api/v1/rede/equipamento_conexao";
+var AVISO_ROTA2 = "Rota interna do Hubsoft, n\xE3o documentada (fora de /api/v1/integracao): pode mudar sem aviso.";
+var AVISO_EFEITO2 = "Mudar a VLAN da PON no Hubsoft n\xE3o reconfigura a OLT: confira se a VLAN na OLT/roteamento \xE9 a mesma (provisionamentos novos usam a VLAN do Hubsoft).";
+var VLAN_MIN = 1;
+var VLAN_MAX = 4094;
+var MAX_ERROS_SEGUIDOS_VLAN = 3;
+var vlanSchema = external_exports.number().int().min(VLAN_MIN).max(VLAN_MAX);
+function extrairInterface(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return void 0;
+  if ("id_interface_conexao" in body && ("tipo" in body || "interface_x" in body || "nome" in body)) return body;
+  for (const k of ["interface_conexao", "interface", "data", "dados"]) {
+    const v = body[k];
+    if (v && typeof v === "object" && !Array.isArray(v)) return extrairInterface(v) ?? v;
+  }
+  return void 0;
+}
+var idEquip = (i) => Number(i?.id_equipamento_conexao ?? i?.equipamento_conexao?.id_equipamento_conexao) || null;
+function vlanDe(i) {
+  const v = i?.interface_x?.vlan;
+  if (v === null || v === void 0 || v === "") return null;
+  const n = Number(v);
+  return Number.isInteger(n) ? n : null;
+}
+function dicaPermissao2(status) {
+  return status === 401 || status === 403 ? "Sem acesso \xE0 rota interna de interfaces: o usu\xE1rio do MCP precisa da permiss\xE3o de Rede \u203A Equipamentos de conex\xE3o no Hubsoft." : status === 404 ? "Interface n\xE3o encontrada nesta base (confira id_interface e servidor)." : void 0;
+}
+async function obter2(hs, rota) {
+  await vez(hs.config.baseUrl);
+  const r = await hs.raw("GET", rota);
+  if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
+  return r;
+}
+async function interfacesDoEquipamento(hs, id, cache) {
+  if (cache?.has(id)) return cache.get(id);
+  const r = await obter2(hs, `${ROTA_EQUIPAMENTO2}/${id}`);
+  const e = r.ok ? r.body?.equipamento_conexao ?? r.body?.data ?? r.body : void 0;
+  const lista = Array.isArray(e?.interfaces_conexao) ? e.interfaces_conexao : Array.isArray(e?.interfaces) ? e.interfaces : null;
+  cache?.set(id, lista);
+  return lista;
+}
+async function lerInterface(hs, id, cache) {
+  const r = await obter2(hs, `${ROTA_INTERFACE}/${id}`);
+  const obj = r.ok && r.body?.status !== "error" ? extrairInterface(r.body) : void 0;
+  if (!obj) return { http_status: r.status, resposta: r.body, dica: dicaPermissao2(r.status), ...r.retryAfter ? { retry_after: r.retryAfter } : {} };
+  if (obj.interface_x && typeof obj.interface_x === "object") return { http_status: r.status, interface: obj, origem: `GET rede/interface_conexao/${id}` };
+  const eq = idEquip(obj);
+  if (eq) {
+    const lista = await interfacesDoEquipamento(hs, eq, cache);
+    const item = lista?.find((x) => Number(x?.id_interface_conexao) === id);
+    if (item?.interface_x && typeof item.interface_x === "object")
+      return { http_status: r.status, interface: item, origem: `GET rede/equipamento_conexao/${eq} (interfaces_conexao)` };
+  }
+  return { http_status: r.status, interface: obj, origem: `GET rede/interface_conexao/${id}` };
+}
+function resumoInterface(i) {
+  const x = i?.interface_x ?? {};
+  return {
+    id_interface_conexao: i?.id_interface_conexao ?? null,
+    nome: i?.nome ?? null,
+    descricao: i?.descricao ?? null,
+    tipo: i?.tipo ?? null,
+    id_equipamento_conexao: idEquip(i),
+    equipamento: i?.equipamento_conexao?.nome ?? null,
+    vlan: x.vlan ?? null,
+    chassi: x.chassi ?? null,
+    slot: x.slot ?? null,
+    pon: x.pon ?? null,
+    max_clientes: x.max_clientes ?? i?.max_clientes ?? null,
+    roteamento: i?.interface_conexao_roteamento?.nome ?? null
+  };
+}
+function prepararVlan(atual, vlanNova, vlanEsperada) {
+  const vlan_lida = vlanDe(atual);
+  const tipo = String(atual?.tipo ?? "").toLowerCase();
+  if (tipo !== "gpon") return { acao: "BLOQUEAR", motivo: "NAO_GPON", mensagem: `A interface \xE9 do tipo "${atual?.tipo ?? "?"}"; esta ferramenta s\xF3 altera interfaces GPON.`, vlan_lida };
+  if (!atual?.interface_x || typeof atual.interface_x !== "object")
+    return { acao: "BLOQUEAR", motivo: "SEM_INTERFACE_X", mensagem: "A leitura n\xE3o trouxe interface_x (onde a tela guarda a VLAN); nada foi alterado.", vlan_lida };
+  if (vlan_lida === null) return { acao: "BLOQUEAR", motivo: "VLAN_ILEGIVEL", mensagem: `interface_x.vlan = ${JSON.stringify(atual.interface_x.vlan)} n\xE3o \xE9 uma VLAN.`, vlan_lida };
+  if (vlan_lida === vlanNova) return { acao: "PULAR", motivo: "JA_NA_VLAN_NOVA", mensagem: `A VLAN j\xE1 \xE9 ${vlanNova}.`, vlan_lida };
+  if (vlan_lida !== vlanEsperada)
+    return { acao: "PULAR", motivo: "VLAN_ATUAL_DIFERENTE", mensagem: `VLAN atual ${vlan_lida} \u2260 esperada ${vlanEsperada}: algu\xE9m mudou ou a planilha est\xE1 desatualizada.`, vlan_lida };
+  const depois = structuredClone(atual);
+  depois.interface_x.vlan = typeof atual.interface_x.vlan === "string" ? String(vlanNova) : vlanNova;
+  return { acao: "GRAVAR", motivo: "VLAN_ALTERADA", mensagem: `interface_x.vlan: ${vlan_lida} \u2192 ${vlanNova}`, vlan_lida, depois };
+}
+function corpoPut(o) {
+  if (Array.isArray(o)) return o.map(corpoPut);
+  if (o && typeof o === "object") return Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, corpoPut(v)]));
+  return o;
+}
+var VOLATIL2 = /^(\$|data_atualizacao$|updated_at$|data_alteracao$|display$|pivot$)|(_br|_timestamp|_formatado)$/;
+var NUMERO2 = /^-?\d+(\.\d+)?$/;
+function normalizarInterface(i) {
+  const simples = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o ?? {})) {
+      if (VOLATIL2.test(k) || v && typeof v === "object") continue;
+      out[k] = typeof v === "string" && NUMERO2.test(v.trim()) ? Number(v) : v;
+    }
+    return out;
+  };
+  return { ...simples(i), interface_x: simples(i?.interface_x) };
+}
+function salvarBackup2(hs, id, obj) {
+  mkdirSync5(hs.config.exportDir, { recursive: true });
+  const nome = `backup_interface_${hs.config.nome}_${id}_${carimbo()}`;
+  for (let n = 1; n < 100; n++) {
+    const arquivo = join6(hs.config.exportDir, `${nome}${n > 1 ? `_${n}` : ""}.json`);
+    try {
+      writeFileSync4(arquivo, JSON.stringify(obj, null, 2), { encoding: "utf8", flag: "wx", mode: 384 });
+      return arquivo;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+  }
+  throw new Error(`N\xE3o foi poss\xEDvel criar o backup ${nome} em ${hs.config.exportDir}.`);
+}
+var respostaCurta2 = (b) => {
+  if (!b || typeof b !== "object") return b;
+  const { status, msg, message, errors } = b;
+  return { status, msg: msg ?? message, ...errors ? { errors } : {} };
+};
+async function gravarVlan(hs, id, original, alterado, vlanNova, registro, cache) {
+  const backup = salvarBackup2(hs, id, original);
+  await vez(hs.config.baseUrl);
+  const r = await hs.raw("PUT", `${ROTA_INTERFACE}/${id}`, { body: corpoPut(alterado) });
+  if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
+  const g = {
+    sucesso: r.ok && r.body?.status !== "error",
+    http_status: r.status,
+    resposta: respostaCurta2(r.body),
+    backup,
+    ...r.status === 429 ? { retry_after: r.retryAfter } : {}
+  };
+  if (g.sucesso) {
+    cache?.delete(idEquip(original) ?? -1);
+    const relido = await lerInterface(hs, id, cache);
+    if (!relido.interface) g.divergencias = [{ campo: "*", motivo: `n\xE3o foi poss\xEDvel reler a interface (HTTP ${relido.http_status})` }];
+    else {
+      g.vlan_relida = vlanDe(relido.interface);
+      const div = [];
+      if (g.vlan_relida !== vlanNova) div.push({ campo: "interface_x.vlan", motivo: "VLAN relida diferente da pedida", antes: vlanDe(original), depois: g.vlan_relida });
+      for (const d of diff(normalizarInterface(original), normalizarInterface(relido.interface)))
+        if (d.campo !== "interface_x.vlan") div.push({ campo: d.campo, motivo: "mudou sem ser pedido", antes: d.antes, depois: d.depois });
+      g.divergencias = div;
+    }
+  }
+  auditar(hs, {
+    ...registro,
+    metodo: "PUT",
+    url: `${hs.config.baseUrl}${ROTA_INTERFACE}/${id}`,
+    id_interface_conexao: id,
+    vlan_antes: vlanDe(original),
+    vlan_nova: vlanNova,
+    http_status: r.status,
+    resposta: respostaCurta2(r.body),
+    backup,
+    vlan_relida: g.vlan_relida,
+    divergencias: g.divergencias
+  });
+  return g;
+}
+function registerInterfaces(server, hs) {
+  const idInterface = external_exports.number().int().positive().describe("id_interface_conexao (veja hubsoft_exportar_equipamentos ou rede/equipamento).");
+  server.registerTool(
+    "hubsoft_interface_ler",
+    {
+      title: "Ler interface de conex\xE3o (VLAN da PON)",
+      description: "Somente leitura. L\xEA uma interface de conex\xE3o (PON GPON) como a tela de edi\xE7\xE3o: nome, tipo, equipamento, chassi/slot/pon e a VLAN (interface_x.vlan), pela rota interna GET /api/v1/rede/interface_conexao/{id} (n\xE3o documentada; se ela n\xE3o trouxer interface_x, usa a lista de GET rede/equipamento_conexao/{id}). completo=true devolve o JSON bruto. Exige uma \xFAnica base em `servidor`.",
+      inputSchema: {
+        id_interface: idInterface,
+        completo: external_exports.boolean().optional().describe("Devolve tamb\xE9m o objeto bruto (o mesmo que seria enviado num PUT).")
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true }
+    },
+    async ({ id_interface, completo }) => {
+      try {
+        const r = await lerInterface(hs, id_interface);
+        if (!r.interface) return responder(hs, { encontrada: false, ...r, aviso: AVISO_ROTA2 }, true);
+        return responder(hs, {
+          interface: resumoInterface(r.interface),
+          editavel_pela_ferramenta: String(r.interface.tipo ?? "").toLowerCase() === "gpon" && vlanDe(r.interface) !== null,
+          origem: r.origem,
+          ...completo ? { bruto: r.interface } : {},
+          aviso: AVISO_ROTA2
+        });
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+  if (hs.config.readOnly) return;
+  registerEscritaInterfaces(server, hs);
+}
+var COLUNAS_ENTRADA = ["servidor", "id_equipamento", "id_interface", "olt", "interface", "vlan_atual", "vlan_nova", "nome_pon"];
+var OBRIGATORIAS2 = ["servidor", "id_interface", "vlan_atual", "vlan_nova"];
+var COLUNAS_RESULTADO_VLAN = [
+  "linha",
+  ...COLUNAS_ENTRADA,
+  "resultado",
+  "motivo",
+  "mensagem",
+  "nome_lido",
+  "vlan_lida",
+  "vlan_relida",
+  "http_status",
+  "backup"
+];
+var ADMINISTRATIVOS2 = /* @__PURE__ */ new Set(["OUTRA_BASE", "ACIMA_DO_LIMITE", "TEMPO_ESGOTADO", "LOTE_INTERROMPIDO", "JA_NA_VLAN_NOVA"]);
+function registerEscritaInterfaces(server, hs) {
+  const avisos = [AVISO_ROTA2, AVISO_EFEITO2];
+  server.registerTool(
+    "hubsoft_interface_vlan",
+    {
+      title: "Alterar VLAN de uma interface GPON",
+      description: "ESCRITA. Troca a VLAN (interface_x.vlan) de UMA interface GPON, pela rota interna da tela: l\xEA o objeto completo, muda S\xD3 a VLAN e devolve o resto como veio (PUT /api/v1/rede/interface_conexao/{id}, corpo = objeto puro, como a tela). Pula se a VLAN atual for diferente de vlan_esperada ou j\xE1 for vlan_nova. simular=true (padr\xE3o): mostra o diff, nada \xE9 enviado. simular=false: backup JSON em HUBSOFT_EXPORT_DIR, PUT uma vez (sem repetir), releitura e confer\xEAncia de que s\xF3 a VLAN mudou. N\xE3o reconfigura a OLT. Exige uma \xFAnica base. Fluxo: hubsoft_interface_ler \u2192 simular \u2192 OK expl\xEDcito do usu\xE1rio \u2192 simular=false.",
+      inputSchema: {
+        id_interface: external_exports.number().int().positive().describe("id_interface_conexao."),
+        vlan_nova: vlanSchema.describe("VLAN nova (1 a 4094)."),
+        vlan_esperada: vlanSchema.describe("VLAN que a interface deve ter agora; se for outra, nada \xE9 feito."),
+        simular: external_exports.boolean().optional().describe("true (padr\xE3o) = s\xF3 simula. false = grava.")
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async ({ id_interface, vlan_nova, vlan_esperada, simular }) => {
+      try {
+        const gravar = simular === false;
+        const lido = await lerInterface(hs, id_interface);
+        if (!lido.interface) return responder(hs, { encontrada: false, ...lido, aviso: AVISO_ROTA2 }, true);
+        const antes = lido.interface;
+        const p = prepararVlan(antes, vlan_nova, vlan_esperada);
+        const base = { interface: resumoInterface(antes), origem_leitura: lido.origem };
+        if (p.acao !== "GRAVAR")
+          return responder(hs, { modo: gravar ? "execucao" : "simulacao", nada_foi_enviado: true, resultado: p.acao === "PULAR" ? "PULADO" : "BLOQUEADO", motivo: p.motivo, mensagem: p.mensagem, ...base, avisos }, p.acao === "BLOQUEAR");
+        const d = diff(antes, p.depois);
+        if (!gravar)
+          return responder(hs, {
+            modo: "simulacao",
+            nada_foi_enviado: true,
+            ...base,
+            diff: d,
+            requisicao_que_seria_enviada: { metodo: "PUT", url: `${hs.config.baseUrl}${ROTA_INTERFACE}/${id_interface}`, corpo: "objeto lido, intacto, com interface_x.vlan trocada" },
+            para_executar: "Mostre o diff ao usu\xE1rio, obtenha o OK expl\xEDcito e repita com simular=false.",
+            avisos
+          });
+        const g = await gravarVlan(hs, id_interface, antes, p.depois, vlan_nova, { ferramenta: "hubsoft_interface_vlan" });
+        const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
+        return responder(hs, {
+          modo: "execucao",
+          resultado: !g.sucesso ? "ERRO" : divergente ? "DIVERGENTE" : "OK",
+          http_status: g.http_status,
+          resposta: g.resposta,
+          ...g.retry_after ? { retry_after: g.retry_after, observacao: "N\xE3o foi repetido." } : {},
+          ...base,
+          vlan_antes: p.vlan_lida,
+          vlan_relida: g.vlan_relida ?? null,
+          backup: g.backup,
+          ...divergente ? { erro: "Grava\xE7\xE3o divergente: a interface relida n\xE3o bate com o pedido. Nada foi corrigido automaticamente.", divergencias: g.divergencias } : {},
+          ...g.sucesso ? {} : { observacao_erro: "O Hubsoft recusou a grava\xE7\xE3o; nada foi repetido. O backup do estado anterior foi salvo mesmo assim." },
+          ...divergente ? { reverter: `Volte com hubsoft_interface_vlan (vlan_nova=${p.vlan_lida}, vlan_esperada=${g.vlan_relida ?? vlan_nova}) e confira o backup.` } : {},
+          avisos
+        }, !g.sucesso || divergente);
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+  server.registerTool(
+    "hubsoft_interface_vlan_lote",
+    {
+      title: "Alterar VLAN de interfaces GPON em lote (CSV)",
+      description: "ESCRITA EM MASSA. Troca a VLAN de v\xE1rias interfaces GPON a partir de um CSV (';', UTF-8, com ou sem BOM) da pasta HUBSOFT_EXPORT_DIR (caminhos fora dela s\xE3o recusados). Colunas: servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon (obrigat\xF3rias: servidor, id_interface, vlan_atual, vlan_nova). Processa s\xF3 as linhas da base em `servidor`, uma por vez: l\xEA o objeto completo, pula se a VLAN atual \u2260 vlan_atual ou j\xE1 = vlan_nova (ou se id_equipamento n\xE3o bater), e, com simular=false, faz backup JSON, PUT uma vez (s\xF3 a VLAN muda), releitura e confer\xEAncia. simular=true (padr\xE3o) s\xF3 classifica. Para ap\xF3s 3 erros seguidos; at\xE9 `limite` linhas (padr\xE3o 50) e ~55 s por chamada, com retomar_a_partir_de. Grava <arquivo>_resultado_<data>.csv (ou _simulacao_) ao lado do arquivo e devolve o resumo.",
+      inputSchema: {
+        arquivo_csv: external_exports.string().min(1).describe("Nome do CSV dentro de HUBSOFT_EXPORT_DIR (pode ter subpasta)."),
+        simular: external_exports.boolean().optional().describe("true (padr\xE3o) = s\xF3 classifica, nada \xE9 enviado. false = grava."),
+        limite: external_exports.number().int().min(1).max(300).optional().describe("M\xE1ximo de linhas processadas nesta chamada (padr\xE3o 50)."),
+        a_partir_de: external_exports.number().int().min(2).optional().describe("Linha do arquivo onde come\xE7ar (2 = primeira linha de dados; use retomar_a_partir_de)."),
+        pausa_ms: external_exports.number().int().min(0).max(1e4).optional().describe("Pausa entre grava\xE7\xF5es (padr\xE3o 300).")
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    },
+    async (a) => {
+      try {
+        const inicio = Date.now();
+        const tempoMax = Number(process.env.HUBSOFT_LOTE_TEMPO_MAX_S);
+        const prazo = inicio + (Number.isFinite(tempoMax) && tempoMax > 0 ? tempoMax : 55) * 1e3;
+        const gravar = a.simular === false;
+        const limite = a.limite ?? 50;
+        const desde = a.a_partir_de ?? 2;
+        const pausa = a.pausa_ms ?? 300;
+        const base = hs.config.nome;
+        const caminho = resolverArquivoLote(hs.config.exportDir, a.arquivo_csv);
+        const { cabecalho, linhas: brutas } = lerCsv(readFileSync6(caminho, "utf8"));
+        const faltam = OBRIGATORIAS2.filter((c) => !cabecalho.includes(c));
+        if (faltam.length) throw new Error(`Colunas obrigat\xF3rias ausentes no CSV: ${faltam.join(", ")} (separador ';'; esperado: ${COLUNAS_ENTRADA.join(";")}).`);
+        const col = (cells, nome) => {
+          const i = cabecalho.indexOf(nome);
+          return i < 0 ? "" : String(cells[i] ?? "").trim();
+        };
+        const linhas = brutas.map((cells, i) => ({ linha: i + 2, ...Object.fromEntries(COLUNAS_ENTRADA.map((c) => [c, col(cells, c)])) })).filter((l) => l.linha >= desde);
+        const cache = /* @__PURE__ */ new Map();
+        const vistos = /* @__PURE__ */ new Set();
+        let processadas = 0;
+        let gravadas = 0;
+        let seguidos = 0;
+        let interrompido;
+        let retomar;
+        const inteiro = (s) => /^\d+$/.test(String(s)) ? Number(s) : NaN;
+        for (const l of linhas) {
+          const definir = (resultado, motivo, mensagem = "") => {
+            l.resultado = resultado;
+            l.motivo = motivo;
+            if (mensagem) l.mensagem = mascararTexto(mensagem).slice(0, 300);
+          };
+          if (String(l.servidor).toLowerCase() !== base.toLowerCase()) {
+            definir("PULADO", "OUTRA_BASE");
+            continue;
+          }
+          const id = inteiro(l.id_interface);
+          const vAtual = inteiro(l.vlan_atual);
+          const vNova = inteiro(l.vlan_nova);
+          const eqCsv = l.id_equipamento ? inteiro(l.id_equipamento) : null;
+          const vlanOk = (v) => Number.isInteger(v) && v >= VLAN_MIN && v <= VLAN_MAX;
+          if (!(id > 0) || !vlanOk(vAtual) || !vlanOk(vNova) || eqCsv !== null && !(eqCsv > 0)) {
+            definir("PULADO", "DADOS_INVALIDOS", `id_interface/id_equipamento precisam ser inteiros positivos e as VLANs de ${VLAN_MIN} a ${VLAN_MAX}.`);
+            continue;
+          }
+          if (vistos.has(String(id))) {
+            definir("PULADO", "DUPLICADO_NO_ARQUIVO");
+            continue;
+          }
+          vistos.add(String(id));
+          if (interrompido) {
+            definir("PULADO", "LOTE_INTERROMPIDO");
+            retomar ??= l.linha;
+            continue;
+          }
+          if (processadas >= limite) {
+            definir("PULADO", "ACIMA_DO_LIMITE");
+            retomar ??= l.linha;
+            continue;
+          }
+          if (Date.now() > prazo) {
+            definir("PULADO", "TEMPO_ESGOTADO");
+            retomar ??= l.linha;
+            continue;
+          }
+          processadas++;
+          try {
+            const lido = await lerInterface(hs, id, cache);
+            l.http_status = lido.http_status;
+            if (!lido.interface) {
+              if (lido.http_status === 404) definir("PULADO", "INTERFACE_NAO_ENCONTRADA");
+              else definir("ERRO", "FALHA_LEITURA", `HTTP ${lido.http_status}${lido.dica ? `: ${lido.dica}` : ""}`);
+            } else {
+              const atual = lido.interface;
+              l.nome_lido = atual.nome ?? "";
+              l.vlan_lida = vlanDe(atual) ?? "";
+              const eqLido = idEquip(atual);
+              if (eqCsv !== null && eqLido !== null && eqLido !== eqCsv) definir("PULADO", "EQUIPAMENTO_DIFERENTE", `A interface pertence ao equipamento ${eqLido}, n\xE3o ao ${eqCsv}.`);
+              else {
+                const p = prepararVlan(atual, vNova, vAtual);
+                if (p.acao === "PULAR") definir("PULADO", p.motivo, p.mensagem);
+                else if (p.acao === "BLOQUEAR") definir("PULADO", p.motivo, p.mensagem);
+                else if (!gravar) definir("EXECUTARIA", "ALTERARIA_VLAN", p.mensagem);
+                else {
+                  if (gravadas > 0 && pausa > 0) await new Promise((r3) => setTimeout(r3, pausa));
+                  gravadas++;
+                  const g = await gravarVlan(hs, id, atual, p.depois, vNova, { ferramenta: "hubsoft_interface_vlan_lote", lote: basename3(caminho), linha: l.linha }, cache);
+                  l.backup = g.backup;
+                  l.http_status = g.http_status;
+                  l.vlan_relida = g.vlan_relida ?? "";
+                  const r = g.resposta;
+                  const msgApi2 = r && typeof r === "object" ? [r.msg, Array.isArray(r.errors) ? r.errors.join(" ") : r.errors ? JSON.stringify(r.errors) : ""].filter(Boolean).join(" ") : "";
+                  if (!g.sucesso) definir("ERRO", g.http_status === 429 ? "LIMITE_429" : "FALHA_GRAVACAO", `HTTP ${g.http_status}${msgApi2 ? `: ${msgApi2}` : ""}${g.retry_after ? ` (retry_after ${g.retry_after}s; n\xE3o repetido)` : ""}`);
+                  else if (g.divergencias?.length) definir("ERRO", "DIVERGENTE", g.divergencias.map((d) => `${d.campo}: ${d.motivo} (${JSON.stringify(d.antes)} \u2192 ${JSON.stringify(d.depois)})`).join(" | "));
+                  else definir("OK", "VLAN_ALTERADA", `${p.vlan_lida} \u2192 ${vNova}${msgApi2 ? ` (${msgApi2})` : ""}`);
+                }
+              }
+            }
+          } catch (e) {
+            definir("ERRO", e instanceof HubsoftError ? "AUTENTICACAO" : "EXCECAO", e.message ?? String(e));
+            if (e instanceof HubsoftError) interrompido = "falha de autentica\xE7\xE3o";
+          }
+          seguidos = l.resultado === "ERRO" ? seguidos + 1 : 0;
+          if (seguidos >= MAX_ERROS_SEGUIDOS_VLAN && !interrompido) interrompido = `${MAX_ERROS_SEGUIDOS_VLAN} erros seguidos`;
+        }
+        const nomeEntrada = basename3(caminho).replace(/\.csv$/i, "");
+        const arquivoResultado = gravarCsvNome(dirname4(caminho), `${nomeEntrada}_${gravar ? "resultado" : "simulacao"}_${carimbo()}`, COLUNAS_RESULTADO_VLAN, linhas);
+        const contagem = {};
+        const porMotivo = {};
+        for (const l of linhas) {
+          contagem[l.resultado] = (contagem[l.resultado] ?? 0) + 1;
+          porMotivo[l.motivo] = (porMotivo[l.motivo] ?? 0) + 1;
+        }
+        const falhas = linhas.filter((l) => (l.resultado === "ERRO" || l.resultado === "PULADO") && !ADMINISTRATIVOS2.has(l.motivo)).sort((x, y) => Number(y.resultado === "ERRO") - Number(x.resultado === "ERRO") || x.linha - y.linha).slice(0, 10).map((l) => ({ linha: l.linha, id_interface: l.id_interface, nome_pon: l.nome_pon || l.nome_lido, resultado: l.resultado, motivo: l.motivo, ...l.mensagem ? { mensagem: l.mensagem } : {} }));
+        return responder(hs, {
+          modo: gravar ? "execucao" : "simulacao",
+          ...gravar ? {} : { nada_foi_enviado: true },
+          arquivo_entrada: caminho,
+          arquivo_resultado: arquivoResultado,
+          linhas_lidas: linhas.length,
+          processadas,
+          contagem,
+          por_motivo: porMotivo,
+          ...interrompido ? { interrompido } : {},
+          ...retomar !== void 0 ? { retomar_a_partir_de: retomar } : {},
+          tempo_s: segundos(inicio),
+          primeiras_falhas: falhas,
+          ...gravar ? {} : { para_executar: "Revise o CSV de simula\xE7\xE3o; com OK expl\xEDcito do usu\xE1rio, repita com simular=false." },
+          avisos
+        }, Boolean(gravar && (contagem.ERRO ?? 0) > 0));
+      } catch (e) {
+        return fail(e);
+      }
+    }
+  );
+}
+
 // src/registry.ts
 function collectTools(hs) {
   const defs = [];
@@ -41610,11 +42033,12 @@ function collectTools(hs) {
   registerEquipamento(collector, hs);
   registerNotas(collector, hs);
   registerPlanos(collector, hs);
+  registerInterfaces(collector, hs);
   return defs;
 }
 
 // src/version.ts
-var VERSION = "0.17.0";
+var VERSION = "0.18.0";
 
 // src/multi.ts
 function diagnosticoVariaveis() {
@@ -41638,7 +42062,8 @@ var UMA_BASE_LEITURA = /* @__PURE__ */ new Set([
   "hubsoft_plano_auditar_fiscal",
   "hubsoft_notas_listar",
   "hubsoft_notas_cliente",
-  "hubsoft_consulta_tela"
+  "hubsoft_consulta_tela",
+  "hubsoft_interface_ler"
 ]);
 function exigeUmServidor(t) {
   return t.config.annotations?.readOnlyHint === false && t.name !== "hubsoft_graphql" || UMA_BASE_LEITURA.has(t.name);
@@ -41867,7 +42292,7 @@ function collectMultiTools(servers) {
 }
 
 // src/index.ts
-var INSTRUCTIONS = "Ferramentas para o ERP Hubsoft (provedores de internet). As chamadas usam o login do pr\xF3prio usu\xE1rio, ent\xE3o o acesso segue as permiss\xF5es dele no Hubsoft. Para perguntas sobre um cliente, comece por hubsoft_situacao_cliente (CPF/CNPJ ou c\xF3digo). Para listas de clientes bloqueados/suspensos ou por qualquer status de servi\xE7o, use hubsoft_servicos_por_status (filtra no servidor; n\xE3o varra a base). Para totais de um per\xEDodo (faturamento, recebimentos, inadimpl\xEAncia por m\xEAs), use hubsoft_resumo_financeiro, que pagina e soma no servidor; nunca pagine faturas para somar. Para clientes com cadastro ativo e sem servi\xE7o ativo, use hubsoft_clientes_ativos_sem_servico_ativo (varre a base no servidor); nunca pagine clientes manualmente. Para buscas por nome, login ou outros campos use hubsoft_buscar_cliente. Para relat\xF3rios por per\xEDodo, POPs, CPEs/ONUs, notas fiscais e sess\xF5es RADIUS, use as ferramentas GraphQL (hubsoft_graphql_consultas \u2192 hubsoft_graphql_tipo \u2192 hubsoft_graphql). Faturas com status 'aguardando' e vencimento futuro (ex.: parcelas de carn\xEA) n\xE3o est\xE3o vencidas. Para exportar a base inteira (servi\xE7os, CPEs, equipamentos/POPs) para planilha, use hubsoft_exportar_* com servidor de UMA base: elas gravam um CSV e devolvem s\xF3 o resumo; n\xE3o pagine para montar planilhas. Senhas (ex.: PPPoE) s\xE3o mascaradas por padr\xE3o e CPF/CNPJ sempre saem mascarados (3 \xFAltimos d\xEDgitos). V\xEDnculo em lote: hubsoft_vincular_lote com um CSV da pasta das exporta\xE7\xF5es (HUBSOFT_EXPORT_DIR), sempre simulando antes (confirmar=false). hubsoft_equipamento_inativar/reativar usam rotas internas n\xE3o documentadas. Notas fiscais: liste e confira pela API oficial (hubsoft_notas_listar, hubsoft_notas_cliente); dados que ela n\xE3o tem, hubsoft_consulta_tela. Emiss\xE3o (hubsoft_nota_emitir, rotas internas, IRREVERS\xCDVEL): simule, mostre cobran\xE7as e total, e s\xF3 emita com OK expl\xEDcito e confirmar_valor_total; nunca repita uma emiss\xE3o sem conferir antes. hubsoft_nfse_atualizar (API oficial) corrige o registro de uma NFS-e no Hubsoft (status, n\xFAmero, links\u2026), sem transmitir \xE0 prefeitura: simule, mostre o diff e grave s\xF3 com OK; forcar=true em nota autorizada s\xF3 com pedido expl\xEDcito. Composi\xE7\xE3o fiscal dos planos (rotas internas): hubsoft_plano_ler mostra o estado, hubsoft_plano_opcoes os ids v\xE1lidos, hubsoft_plano_auditar_fiscal aponta problemas (nunca altera); para editar, simule hubsoft_plano_composicao_editar (ou _lote para v\xE1rios planos) com confirmar=false, mostre o diff e s\xF3 grave com OK expl\xEDcito; decis\xF5es tribut\xE1rias s\xE3o do usu\xE1rio/contabilidade. Grava\xE7\xE3o divergente: n\xE3o corrija sozinho; ofere\xE7a hubsoft_plano_restaurar_backup. Dados de clientes s\xE3o pessoais (LGPD): mostre apenas o necess\xE1rio. Quando o login exige 2FA, o pr\xF3prio MCP abre uma p\xE1gina no navegador para o usu\xE1rio digitar o c\xF3digo. Se a resposta disser 'Login 2FA pendente', mostre o link ao usu\xE1rio e repita a consulta depois que ele conectar. S\xF3 se isso n\xE3o for poss\xEDvel, pe\xE7a o c\xF3digo e chame hubsoft_conectar; nunca invente um c\xF3digo. O token fica salvo, ent\xE3o isso s\xF3 \xE9 preciso no primeiro acesso. Antes de qualquer a\xE7\xE3o que altere dados, confirme cliente e servi\xE7o com o usu\xE1rio. Ferramentas de escrita/controle de CPE (configurar_autenticacao, vincular/desvincular_cpe, reiniciar/restaurar_cpe, cpe_gerenciar) exigem servidor com UMA base e come\xE7am SEMPRE em simula\xE7\xE3o (confirmar=false): mostre ao usu\xE1rio o estado atual, a requisi\xE7\xE3o e o efeito, e s\xF3 repita com confirmar=true depois de ele aprovar explicitamente. Depois de executar, mostre o diff antes/depois.";
+var INSTRUCTIONS = "Ferramentas para o ERP Hubsoft (provedores de internet). As chamadas usam o login do pr\xF3prio usu\xE1rio, ent\xE3o o acesso segue as permiss\xF5es dele no Hubsoft. Para perguntas sobre um cliente, comece por hubsoft_situacao_cliente (CPF/CNPJ ou c\xF3digo). Para listas de clientes bloqueados/suspensos ou por qualquer status de servi\xE7o, use hubsoft_servicos_por_status (filtra no servidor; n\xE3o varra a base). Para totais de um per\xEDodo (faturamento, recebimentos, inadimpl\xEAncia por m\xEAs), use hubsoft_resumo_financeiro, que pagina e soma no servidor; nunca pagine faturas para somar. Para clientes com cadastro ativo e sem servi\xE7o ativo, use hubsoft_clientes_ativos_sem_servico_ativo (varre a base no servidor); nunca pagine clientes manualmente. Para buscas por nome, login ou outros campos use hubsoft_buscar_cliente. Para relat\xF3rios por per\xEDodo, POPs, CPEs/ONUs, notas fiscais e sess\xF5es RADIUS, use as ferramentas GraphQL (hubsoft_graphql_consultas \u2192 hubsoft_graphql_tipo \u2192 hubsoft_graphql). Faturas com status 'aguardando' e vencimento futuro (ex.: parcelas de carn\xEA) n\xE3o est\xE3o vencidas. Para exportar a base inteira (servi\xE7os, CPEs, equipamentos/POPs) para planilha, use hubsoft_exportar_* com servidor de UMA base: elas gravam um CSV e devolvem s\xF3 o resumo; n\xE3o pagine para montar planilhas. Senhas (ex.: PPPoE) s\xE3o mascaradas por padr\xE3o e CPF/CNPJ sempre saem mascarados (3 \xFAltimos d\xEDgitos). V\xEDnculo em lote: hubsoft_vincular_lote com um CSV da pasta das exporta\xE7\xF5es (HUBSOFT_EXPORT_DIR), sempre simulando antes (confirmar=false). hubsoft_equipamento_inativar/reativar usam rotas internas n\xE3o documentadas. Notas fiscais: liste e confira pela API oficial (hubsoft_notas_listar, hubsoft_notas_cliente); dados que ela n\xE3o tem, hubsoft_consulta_tela. Emiss\xE3o (hubsoft_nota_emitir, rotas internas, IRREVERS\xCDVEL): simule, mostre cobran\xE7as e total, e s\xF3 emita com OK expl\xEDcito e confirmar_valor_total; nunca repita uma emiss\xE3o sem conferir antes. hubsoft_nfse_atualizar (API oficial) corrige o registro de uma NFS-e no Hubsoft (status, n\xFAmero, links\u2026), sem transmitir \xE0 prefeitura: simule, mostre o diff e grave s\xF3 com OK; forcar=true em nota autorizada s\xF3 com pedido expl\xEDcito. Composi\xE7\xE3o fiscal dos planos (rotas internas): hubsoft_plano_ler mostra o estado, hubsoft_plano_opcoes os ids v\xE1lidos, hubsoft_plano_auditar_fiscal aponta problemas (nunca altera); para editar, simule hubsoft_plano_composicao_editar (ou _lote para v\xE1rios planos) com confirmar=false, mostre o diff e s\xF3 grave com OK expl\xEDcito; decis\xF5es tribut\xE1rias s\xE3o do usu\xE1rio/contabilidade. Grava\xE7\xE3o divergente: n\xE3o corrija sozinho; ofere\xE7a hubsoft_plano_restaurar_backup. VLAN de PON GPON (rota interna): hubsoft_interface_ler mostra a VLAN; para trocar, hubsoft_interface_vlan (uma) ou hubsoft_interface_vlan_lote (CSV em HUBSOFT_EXPORT_DIR) come\xE7am em simular=true; mostre o diff/contagem e s\xF3 grave com OK expl\xEDcito (simular=false). N\xE3o altere vlan_esperada/vlan_atual para for\xE7ar uma linha pulada. A VLAN no Hubsoft n\xE3o reconfigura a OLT. Dados de clientes s\xE3o pessoais (LGPD): mostre apenas o necess\xE1rio. Quando o login exige 2FA, o pr\xF3prio MCP abre uma p\xE1gina no navegador para o usu\xE1rio digitar o c\xF3digo. Se a resposta disser 'Login 2FA pendente', mostre o link ao usu\xE1rio e repita a consulta depois que ele conectar. S\xF3 se isso n\xE3o for poss\xEDvel, pe\xE7a o c\xF3digo e chame hubsoft_conectar; nunca invente um c\xF3digo. O token fica salvo, ent\xE3o isso s\xF3 \xE9 preciso no primeiro acesso. Antes de qualquer a\xE7\xE3o que altere dados, confirme cliente e servi\xE7o com o usu\xE1rio. Ferramentas de escrita/controle de CPE (configurar_autenticacao, vincular/desvincular_cpe, reiniciar/restaurar_cpe, cpe_gerenciar) exigem servidor com UMA base e come\xE7am SEMPRE em simula\xE7\xE3o (confirmar=false): mostre ao usu\xE1rio o estado atual, a requisi\xE7\xE3o e o efeito, e s\xF3 repita com confirmar=true depois de ele aprovar explicitamente. Depois de executar, mostre o diff antes/depois.";
 async function main() {
   const servers = loadServers();
   const cfg = servers[0];

@@ -266,6 +266,7 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_plano_auditar_fiscal` 🔧 | **Auditoria fiscal** de um, vários ou todos os planos ativos (8 regras: PIS/COFINS invertidos, bases sem excluir ICMS/ISS, fatura sem DF-e em 2027, item sem CBS…); grava CSV dos alertas |
 | `hubsoft_notas_listar` | Notas emitidas por modelo (NFCom, NFS-e, telecom 21/22/0, NF-e 55), período, empresa e status (ex.: rejeitadas, timeout). API oficial |
 | `hubsoft_notas_cliente` | Notas autorizadas de um cliente (todos os modelos), por id_cliente ou id_cliente_servico. API oficial |
+| `hubsoft_interface_ler` 🔧 | Interface de conexão (PON GPON) como a tela de edição: equipamento, chassi/slot/PON e **VLAN** (`interface_x.vlan`) |
 | `hubsoft_consulta_tela` 🔧 | GET de leitura em rotas internas de nota fiscal e configuração fiscal, para o que a API oficial não tem |
 | `hubsoft_desbloqueio_confianca` ✏️ | Desbloqueio em confiança |
 | `hubsoft_enviar_fatura_email` ✏️ | Envia fatura por e-mail |
@@ -283,6 +284,8 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_plano_composicao_editar` ✏️🔧 | Altera campos fiscais de **um** item da composição de **um** plano (lista branca, diff, backup, PUT, releitura e conferência) |
 | `hubsoft_plano_composicao_editar_lote` ✏️⚠️🔧 | Mesma alteração fiscal em vários planos (lista de itens ou itens apontados por uma regra da auditoria); um PUT por plano, para no primeiro erro, relatório CSV |
 | `hubsoft_plano_restaurar_backup` ✏️🔧 | Regrava um plano como estava num backup `backup_plano_*.json` |
+| `hubsoft_interface_vlan` ✏️⚠️🔧 | Troca a **VLAN** de **uma** interface GPON (só a VLAN muda; confere a VLAN esperada; backup, PUT, releitura) |
+| `hubsoft_interface_vlan_lote` ✏️⚠️🔧 | Troca a VLAN de várias interfaces GPON a partir de um CSV em `HUBSOFT_EXPORT_DIR`; para após 3 erros seguidos; CSV de resultado |
 
 Com 2 ou mais bases, todas as ferramentas aceitam o parâmetro `servidor` (padrão: todas).
 
@@ -447,6 +450,35 @@ A API de integração (`configuracao/servico`) só traz id, descrição e valor 
 - **Lote** (`hubsoft_plano_composicao_editar_lote`): `itens` ou `usar_auditoria: {regra, ids_servico?}` (regras 1–7). Simula plano a plano; para gravar exige `confirmar=true` e `confirmar_planos` igual ao número de planos da chamada. Grava em sequência (`pausa_ms`, padrão 500), até `max_planos` (padrão 25) e ~50 s por chamada; para no primeiro erro ou divergência e devolve `retomar_a_partir_de`. Relatório `lote_<base>_<data>.csv` (`id_servico, plano, id_composicao, item, campo, antes, depois, status, normalizacoes, backup`).
 - **Restaurar** (`hubsoft_plano_restaurar_backup`): só backups da mesma base e da pasta `HUBSOFT_EXPORT_DIR`; simula o diff atual → backup e, com `confirmar=true`, grava pelo mesmo fluxo (com novo backup do estado atual).
 
+## VLAN das interfaces GPON 🔧
+
+A API de integração (`rede/equipamento`) e o GraphQL só **leem** as interfaces. A troca de VLAN usa a rota interna da tela de equipamentos (Rede › Equipamentos de conexão › Interfaces), confirmada no código do frontend (componente `hubsoftInterfaceConexao`):
+
+| Método | Rota (`/api/v1/…`) | Uso |
+|---|---|---|
+| GET | `rede/interface_conexao/{id}` | leitura da interface (`{status, interface_conexao}`) |
+| GET | `rede/equipamento_conexao/{id}` | lista `interfaces_conexao[]` que a tela edita; usada se a leitura acima não trouxer `interface_x` |
+| PUT | `rede/interface_conexao/{id}` | salvar: corpo = objeto da interface **puro** (como `rede.interface_conexao.update`); a VLAN fica em `interface_x.vlan` |
+
+- **Ferramentas:** `hubsoft_interface_ler` (só leitura), `hubsoft_interface_vlan` e `hubsoft_interface_vlan_lote` (escrita, `HUBSOFT_PERMITIR_ESCRITA`). Todas exigem `servidor` com **uma** base.
+- **Só a VLAN muda.** A ferramenta lê o objeto completo, troca apenas `interface_x.vlan` (mantendo o tipo: número ou texto) e devolve o resto como veio.
+- **Travas:** só interfaces `tipo=gpon`; VLAN de 1 a 4094; **pula** se a VLAN atual for diferente da esperada (`vlan_esperada` / coluna `vlan_atual`) ou já for a nova; no lote, também pula se `id_equipamento` não bater com o da interface.
+- **Simulação por padrão** (`simular=true`): mostra o diff, nada é enviado. Com `simular=false`: backup `backup_interface_<base>_<id>_<data>.json` em `HUBSOFT_EXPORT_DIR` → PUT **uma vez** (sem repetir; num 429 devolve `retry_after`) → releitura e conferência (VLAN relida = pedida e nenhum outro campo do registro ou de `interface_x` mudou; `data_atualizacao`, `display` e objetos de outras tabelas são ignorados). Divergência vira erro, com o backup; nada é corrigido sozinho. Cada PUT vai para a auditoria JSONL.
+- **Não mexe na OLT:** a VLAN no Hubsoft precisa bater com a da OLT/roteamento.
+
+### Lote (`hubsoft_interface_vlan_lote`)
+
+1. **Arquivo:** CSV `;`, UTF-8 (com ou sem BOM), dentro de `HUBSOFT_EXPORT_DIR` (caminhos fora dela são recusados). Colunas: `servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon` (obrigatórias: `servidor`, `id_interface`, `vlan_atual`, `vlan_nova`; `olt`, `interface` e `nome_pon` são informativas).
+2. **Parâmetros:** `servidor` (só as linhas dessa base), `arquivo_csv`, `simular` (padrão `true`), `limite` (padrão 50, máx. 300), `a_partir_de` (linha do arquivo, 2 = primeira de dados), `pausa_ms` (padrão 300).
+3. **Motivos de linha pulada:** `OUTRA_BASE`, `DADOS_INVALIDOS`, `DUPLICADO_NO_ARQUIVO`, `VLAN_ATUAL_DIFERENTE`, `JA_NA_VLAN_NOVA`, `EQUIPAMENTO_DIFERENTE`, `NAO_GPON`, `SEM_INTERFACE_X`, `INTERFACE_NAO_ENCONTRADA`, `ACIMA_DO_LIMITE`, `TEMPO_ESGOTADO`, `LOTE_INTERROMPIDO`.
+4. **Para após 3 erros seguidos** (falha de leitura, recusa do Hubsoft ou divergência na releitura) e, para caber nos ~80 s do Cowork, entre linhas ao passar de `HUBSOFT_LOTE_TEMPO_MAX_S` (55 s); o resumo traz `retomar_a_partir_de`.
+5. **Resultado:** `<arquivo>_simulacao_<data>.csv` ou `<arquivo>_resultado_<data>.csv` ao lado do arquivo de entrada, com `resultado` (`EXECUTARIA`/`OK`/`PULADO`/`ERRO`), `motivo`, `mensagem`, `nome_lido`, `vlan_lida`, `vlan_relida`, `http_status`, `backup`. Rodar o mesmo arquivo de novo é seguro: o que já foi feito vira `JA_NA_VLAN_NOVA`.
+
+```
+servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon
+base_pf;7;1234;OLT-CENTRO;GPON - 1/1/1;100;1101;PON CENTRO 01
+```
+
 ## Configuração
 
 | Variável | Padrão | Descrição |
@@ -469,7 +501,7 @@ A API de integração (`configuracao/servico`) só traz id, descrição e valor 
 | `HUBSOFT_GRAPHQL_PATH` | `/graphql/v1` | `off` desativa o GraphQL |
 | `HUBSOFT_EXPOR_SENHAS` | `false` | `true` mostra senhas (ex.: PPPoE) nas respostas |
 | `HUBSOFT_MAX_RESPONSE_CHARS` | `60000` | Limite de tamanho das respostas |
-| `HUBSOFT_EXPORT_DIR` | `~/hubsoft-exportacoes` | Pasta onde as ferramentas 📄 gravam os CSV; também é a única de onde `hubsoft_vincular_lote` lê o CSV (e onde grava o resultado) |
+| `HUBSOFT_EXPORT_DIR` | `~/hubsoft-exportacoes` | Pasta onde as ferramentas 📄 gravam os CSV; também é a única de onde `hubsoft_vincular_lote` e `hubsoft_interface_vlan_lote` leem o CSV (e onde gravam o resultado e os backups) |
 | `HUBSOFT_EXPORT_REQ_S` | `20` | Limite de requisições por segundo por base nas exportações |
 | `HUBSOFT_EXPORT_PARALELO` | `4` | Páginas buscadas ao mesmo tempo nas exportações (máx. 10) |
 | `HUBSOFT_LOTE_TEMPO_MAX_S` | `55` | Tempo máximo de uma chamada do lote; depois disso para entre linhas e informa de onde retomar |
