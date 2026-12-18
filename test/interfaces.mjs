@@ -30,16 +30,20 @@ function reset() {
     [20, { ...gpon(20, 0), tipo: "vlan", interface_x: { tag: 20 } }],
   ]);
   reqs = [];
-  flags = { semX: new Set(), putErro: new Set(), mudaOutro: new Set() };
+  flags = { putErro: new Set(), mudaOutro: new Set() };
 }
 reset();
 
 const srv = http.createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => {
   const send = (o, s = 200) => { r.writeHead(s, { "Content-Type": "application/json" }); r.end(JSON.stringify(o)); };
-  const p = new URL(q.url, "http://x").pathname;
+  const u = new URL(q.url, "http://x");
+  const p = u.pathname;
   if (p === "/oauth/token") return send({ token_type: "Bearer", access_token: "tok", expires_in: 3600 });
   reqs.push({ m: q.method, p, body: b ? JSON.parse(b) : null });
+  if (p === "/api/v1/integracao/rede/equipamento")
+    return send({ status: "success", equipamentos: [{ id_equipamento: 7, nome: "OLT-CENTRO", interfaces: [...st.values()].map((x) => ({ id_interface_conexao: x.id_interface_conexao, nome: x.nome, tipo: x.tipo })) }] });
   const me = p.match(/^\/api\/v1\/rede\/equipamento_conexao\/(\d+)$/);
+  if (me && q.method === "GET" && me[1] !== "7") return send({ status: "error", msg: "Equipamento não encontrado" }, 404);
   if (me && q.method === "GET")
     return send({ status: "success", equipamento_conexao: { id_equipamento_conexao: Number(me[1]), nome: "OLT-CENTRO", interfaces_conexao: [...st.values()].map((x) => structuredClone(x)) } });
   const m = p.match(/^\/api\/v1\/rede\/interface_conexao\/(\d+)$/);
@@ -56,9 +60,9 @@ const srv = http.createServer((q, r) => { let b = ""; q.on("data", (d) => (b += 
       st.set(id, novo);
       return send({ status: "success", msg: "Interface atualizada com sucesso", interface_conexao: novo });
     }
-    const o = structuredClone(s);
-    if (flags.semX.has(id)) { delete o.interface_x; o.interface_gpon = { vlan: 999 }; }
-    return send({ status: "success", interface_conexao: o });
+    // como na API real: show não implementado; só ?with_clientes=true responde
+    if (u.searchParams.get("with_clientes") !== "true") return send({ status: "error", msg: "Método não implementado (Referência: show)" });
+    return send({ status: "success", interface_conexao: { ...structuredClone(s), cliente_servicos_autenticacao: id === 11 ? [{ id_cliente_servico: 1 }, { id_cliente_servico: 2 }] : [] } });
   }
   send({ status: "error", msg: "rota inexistente " + p }, 404);
 }); }).listen(0);
@@ -101,16 +105,19 @@ assert.equal(r.json.interface.vlan, 100);
 assert.equal(r.json.interface.tipo, "gpon");
 assert.equal(r.json.interface.equipamento, "OLT-CENTRO");
 assert.equal(r.json.editavel_pela_ferramenta, true);
-assert.match(r.json.origem, /interface_conexao\/11/);
+assert.match(r.json.origem, /equipamento_conexao\/7/);
+assert.equal(r.json.servicos_na_interface, 2);
 
-// sem interface_x na rota da interface: usa a lista do equipamento (fonte da tela)
-flags.semX.add(13);
-r = await call(c, "hubsoft_interface_ler", { servidor: "base_pf", id_interface: 13, completo: true });
+// com id_equipamento: vai direto ao equipamento (sem rede/equipamento)
+const n1 = reqs.length;
+r = await call(c, "hubsoft_interface_ler", { servidor: "base_pf", id_interface: 13, id_equipamento: 7, completo: true });
 assert.ok(!r.err, r.text);
 assert.equal(r.json.interface.vlan, 300);
-assert.match(r.json.origem, /equipamento_conexao\/7/);
+assert.equal(r.json.servicos_na_interface, 0);
 assert.equal(r.json.bruto.interface_x.vlan, 300);
-flags.semX.clear();
+assert.ok(!reqs.slice(n1).some((x) => x.p.endsWith("/integracao/rede/equipamento")));
+r = await call(c, "hubsoft_interface_ler", { servidor: "base_pf", id_interface: 13, id_equipamento: 8 });
+assert.ok(r.err, "interface fora do equipamento informado");
 
 r = await call(c, "hubsoft_interface_ler", { servidor: "base_pf", id_interface: 99 });
 assert.ok(r.err && r.json.encontrada === false && /não encontrada/.test(r.json.dica), r.text);

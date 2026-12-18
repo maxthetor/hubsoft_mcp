@@ -108,7 +108,7 @@ Em massa: `plano_composicao_editar_lote` (itens ou `usar_auditoria`), sempre sim
 
 `interface_ler` (só leitura), `interface_vlan` e `interface_vlan_lote` (escrita) usam a rota interna `rede/interface_conexao/{id}` (não documentada) e exigem `servidor` com uma base. A API de integração e o GraphQL só leem interfaces.
 
-1. `interface_ler` e mostre nome, equipamento, chassi/slot/PON e a VLAN atual.
+1. `interface_ler` (com `id_equipamento`, se souber) e mostre nome, equipamento, chassi/slot/PON, a VLAN atual e `servicos_na_interface`.
 2. `interface_vlan` com `vlan_nova` e `vlan_esperada` (a VLAN atual que o usuário espera) e `simular=true` (padrão); mostre o diff (só `interface_x.vlan` muda).
 3. Só com OK explícito, `simular=false`. Se vier `PULADO` (VLAN atual diferente ou já na nova), mostre o motivo; não troque `vlan_esperada` por conta própria. Se vier `DIVERGENTE`, mostre as divergências e o backup; não corrija sozinho.
 

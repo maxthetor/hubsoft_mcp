@@ -266,7 +266,7 @@ node scripts/hubsoft.mjs graphql --query '{ pops(first: 10) { data { id_pop } } 
 | `hubsoft_plano_auditar_fiscal` 🔧 | **Auditoria fiscal** de um, vários ou todos os planos ativos (8 regras: PIS/COFINS invertidos, bases sem excluir ICMS/ISS, fatura sem DF-e em 2027, item sem CBS…); grava CSV dos alertas |
 | `hubsoft_notas_listar` | Notas emitidas por modelo (NFCom, NFS-e, telecom 21/22/0, NF-e 55), período, empresa e status (ex.: rejeitadas, timeout). API oficial |
 | `hubsoft_notas_cliente` | Notas autorizadas de um cliente (todos os modelos), por id_cliente ou id_cliente_servico. API oficial |
-| `hubsoft_interface_ler` 🔧 | Interface de conexão (PON GPON) como a tela de edição: equipamento, chassi/slot/PON e **VLAN** (`interface_x.vlan`) |
+| `hubsoft_interface_ler` 🔧 | Interface de conexão (PON GPON) como a tela de edição: equipamento, chassi/slot/PON, **VLAN** (`interface_x.vlan`) e nº de serviços ligados |
 | `hubsoft_consulta_tela` 🔧 | GET de leitura em rotas internas de nota fiscal e configuração fiscal, para o que a API oficial não tem |
 | `hubsoft_desbloqueio_confianca` ✏️ | Desbloqueio em confiança |
 | `hubsoft_enviar_fatura_email` ✏️ | Envia fatura por e-mail |
@@ -456,8 +456,8 @@ A API de integração (`rede/equipamento`) e o GraphQL só **leem** as interface
 
 | Método | Rota (`/api/v1/…`) | Uso |
 |---|---|---|
-| GET | `rede/interface_conexao/{id}` | leitura da interface (`{status, interface_conexao}`) |
-| GET | `rede/equipamento_conexao/{id}` | lista `interfaces_conexao[]` que a tela edita; usada se a leitura acima não trouxer `interface_x` |
+| GET | `rede/equipamento_conexao/{id}` | **leitura**: lista `interfaces_conexao[]` que a tela edita (o equipamento é descoberto por `integracao/rede/equipamento` se `id_equipamento` não vier) |
+| GET | `rede/interface_conexao/{id}?with_clientes=true` | contagem de serviços ligados à interface (`servicos_na_interface`). Sem o parâmetro, a rota responde "Método não implementado (show)" |
 | PUT | `rede/interface_conexao/{id}` | salvar: corpo = objeto da interface **puro** (como `rede.interface_conexao.update`); a VLAN fica em `interface_x.vlan` |
 
 - **Ferramentas:** `hubsoft_interface_ler` (só leitura), `hubsoft_interface_vlan` e `hubsoft_interface_vlan_lote` (escrita, `HUBSOFT_PERMITIR_ESCRITA`). Todas exigem `servidor` com **uma** base.

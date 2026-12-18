@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { HubsoftError, type HubsoftClient } from "../client.js";
-import { fail, mascararTexto } from "../util.js";
+import { API, fail, mascararTexto } from "../util.js";
 import { carimbo, gravarCsvNome, lerCsv, pausar, segundos, vez } from "../exportar.js";
 import { auditar, diff, responder } from "./cpe.js";
 import { resolverArquivoLote } from "./lote.js";
@@ -19,8 +19,8 @@ import { resolverArquivoLote } from "./lote.js";
  *   VLAN     hsInterfaceConexao.interface_x.vlan (interface_x = detalhe do tipo: chassi, slot, pon, vlan…)
  *   a lista da tela vem de GET rede/equipamento_conexao/{id} → equipamento_conexao.interfaces_conexao[]
  *
- * Leitura: GET rede/interface_conexao/{id}; se o objeto não trouxer interface_x, usa o item da lista do
- * equipamento (exatamente o que a tela edita).
+ * Leitura: GET rede/interface_conexao/{id} responde "Método não implementado (show)" na API real (18/12/2026);
+ * a leitura usa o item da lista do equipamento (exatamente o que a tela edita).
  */
 export const ROTA_INTERFACE = "/api/v1/rede/interface_conexao";
 const ROTA_EQUIPAMENTO = "/api/v1/rede/equipamento_conexao";
@@ -81,33 +81,61 @@ export interface Leitura {
   retry_after?: number;
 }
 
-/** Cache por chamada das listas de interfaces dos equipamentos (lote). */
-export type CacheEquip = Map<number, any[] | null>;
+/** Cache por chamada: listas de interfaces por equipamento e mapa interface → equipamento. */
+export type CacheEquip = Map<number | string, any>;
 
-async function interfacesDoEquipamento(hs: HubsoftClient, id: number, cache?: CacheEquip): Promise<any[] | null> {
-  if (cache?.has(id)) return cache.get(id)!;
+async function interfacesDoEquipamento(hs: HubsoftClient, id: number, cache?: CacheEquip): Promise<{ lista: any[] | null; http_status: number; resposta?: unknown }> {
+  if (cache?.has(id)) return cache.get(id);
   const r = await obter(hs, `${ROTA_EQUIPAMENTO}/${id}`);
-  const e = r.ok ? (r.body?.equipamento_conexao ?? r.body?.data ?? r.body) : undefined;
+  const e = r.ok && r.body?.status !== "error" ? (r.body?.equipamento_conexao ?? r.body?.data ?? r.body) : undefined;
   const lista = Array.isArray(e?.interfaces_conexao) ? e.interfaces_conexao : Array.isArray(e?.interfaces) ? e.interfaces : null;
-  cache?.set(id, lista);
-  return lista;
+  const out = { lista, http_status: r.status, ...(lista ? {} : { resposta: r.body }) };
+  cache?.set(id, out);
+  return out;
 }
 
-/** Lê a interface como a tela edita: com interface_x. */
-export async function lerInterface(hs: HubsoftClient, id: number, cache?: CacheEquip): Promise<Leitura> {
+/** id_interface_conexao → id do equipamento, pela API de integração (GET rede/equipamento, uma vez por chamada). */
+async function equipamentoDaInterface(hs: HubsoftClient, id: number, cache?: CacheEquip): Promise<number | null> {
+  let mapa: Map<number, number> | undefined = cache?.get("mapa");
+  if (!mapa) {
+    await vez(hs.config.baseUrl);
+    const r = await hs.raw("GET", `${API}/rede/equipamento`);
+    if (r.status === 429) pausar(hs.config.baseUrl, r.retryAfter ?? 1);
+    mapa = new Map();
+    for (const e of Array.isArray(r.body?.equipamentos) ? r.body.equipamentos : [])
+      for (const i of Array.isArray(e?.interfaces) ? e.interfaces : [])
+        mapa.set(Number(i?.id_interface_conexao), Number(e?.id_equipamento ?? e?.id_equipamento_conexao));
+    cache?.set("mapa", mapa);
+  }
+  return mapa.get(id) ?? null;
+}
+
+/**
+ * Lê a interface como a tela edita: o item de GET rede/equipamento_conexao/{id} → interfaces_conexao[]
+ * (GET rede/interface_conexao/{id} responde "Método não implementado (show)" na API real, 18/12/2026).
+ * Sem id_equipamento, descobre o equipamento pela API de integração (rede/equipamento).
+ */
+export async function lerInterface(hs: HubsoftClient, id: number, cache?: CacheEquip, idEquipamento?: number | null): Promise<Leitura> {
+  const eq = idEquipamento ?? (await equipamentoDaInterface(hs, id, cache));
+  if (eq) {
+    const l = await interfacesDoEquipamento(hs, eq, cache);
+    const item = l.lista?.find((x) => Number(x?.id_interface_conexao) === id);
+    if (item) return { http_status: l.http_status, interface: item, origem: `GET rede/equipamento_conexao/${eq} (interfaces_conexao)` };
+    if (!l.lista) return { http_status: l.http_status, resposta: l.resposta, dica: dicaPermissao(l.http_status) };
+    if (idEquipamento) return { http_status: 404, dica: `A interface ${id} não está no equipamento ${idEquipamento}.` };
+  }
+  // último recurso: a rota da própria interface (não implementada na versão atual do Hubsoft)
   const r = await obter(hs, `${ROTA_INTERFACE}/${id}`);
   const obj = r.ok && r.body?.status !== "error" ? extrairInterface(r.body) : undefined;
-  if (!obj) return { http_status: r.status, resposta: r.body, dica: dicaPermissao(r.status), ...(r.retryAfter ? { retry_after: r.retryAfter } : {}) };
-  if (obj.interface_x && typeof obj.interface_x === "object") return { http_status: r.status, interface: obj, origem: `GET rede/interface_conexao/${id}` };
-  // sem interface_x: pega o item da lista do equipamento (a fonte da tela de edição)
-  const eq = idEquip(obj);
-  if (eq) {
-    const lista = await interfacesDoEquipamento(hs, eq, cache);
-    const item = lista?.find((x) => Number(x?.id_interface_conexao) === id);
-    if (item?.interface_x && typeof item.interface_x === "object")
-      return { http_status: r.status, interface: item, origem: `GET rede/equipamento_conexao/${eq} (interfaces_conexao)` };
-  }
-  return { http_status: r.status, interface: obj, origem: `GET rede/interface_conexao/${id}` };
+  if (obj) return { http_status: r.status, interface: obj, origem: `GET rede/interface_conexao/${id}` };
+  return { http_status: eq ? r.status : 404, resposta: r.body, dica: eq ? dicaPermissao(r.status) : "Interface não encontrada nesta base (não aparece em rede/equipamento).", ...(r.retryAfter ? { retry_after: r.retryAfter } : {}) };
+}
+
+/** Quantos serviços estão ligados à interface (GET rede/interface_conexao/{id}?with_clientes=true, como a tela de migração). null = não deu para saber. */
+export async function contarClientes(hs: HubsoftClient, id: number): Promise<number | null> {
+  const r = await obter(hs, `${ROTA_INTERFACE}/${id}?with_clientes=true`);
+  const l = r.ok && r.body?.status !== "error" ? r.body?.interface_conexao?.cliente_servicos_autenticacao : undefined;
+  return Array.isArray(l) ? l.length : null;
 }
 
 export function resumoInterface(i: any) {
@@ -214,7 +242,7 @@ const respostaCurta = (b: any) => {
 };
 
 /** Backup → PUT (uma vez, sem repetir) → releitura → confere que só a VLAN mudou. */
-export async function gravarVlan(hs: HubsoftClient, id: number, original: any, alterado: any, vlanNova: number, registro: Record<string, unknown>, cache?: CacheEquip): Promise<GravacaoVlan> {
+export async function gravarVlan(hs: HubsoftClient, id: number, original: any, alterado: any, vlanNova: number, registro: Record<string, unknown>, idEquipamento?: number | null): Promise<GravacaoVlan> {
   const backup = salvarBackup(hs, id, original);
   await vez(hs.config.baseUrl);
   const r = await hs.raw("PUT", `${ROTA_INTERFACE}/${id}`, { body: corpoPut(alterado) });
@@ -227,8 +255,8 @@ export async function gravarVlan(hs: HubsoftClient, id: number, original: any, a
     ...(r.status === 429 ? { retry_after: r.retryAfter } : {}),
   };
   if (g.sucesso) {
-    cache?.delete(idEquip(original) ?? -1); // a lista do equipamento mudou: relê de verdade
-    const relido = await lerInterface(hs, id, cache);
+    // releitura sem cache: lista nova do equipamento
+    const relido = await lerInterface(hs, id, undefined, idEquip(original) ?? idEquipamento ?? null);
     if (!relido.interface) g.divergencias = [{ campo: "*", motivo: `não foi possível reler a interface (HTTP ${relido.http_status})` }];
     else {
       g.vlan_relida = vlanDe(relido.interface);
@@ -259,6 +287,7 @@ export async function gravarVlan(hs: HubsoftClient, id: number, original: any, a
 
 export function registerInterfaces(server: McpServer, hs: HubsoftClient) {
   const idInterface = z.number().int().positive().describe("id_interface_conexao (veja hubsoft_exportar_equipamentos ou rede/equipamento).");
+  const idEquipamento = z.number().int().positive().optional().describe("Opcional: id do equipamento (OLT) da interface; sem ele, é descoberto por rede/equipamento.");
 
   server.registerTool(
     "hubsoft_interface_ler",
@@ -266,20 +295,23 @@ export function registerInterfaces(server: McpServer, hs: HubsoftClient) {
       title: "Ler interface de conexão (VLAN da PON)",
       description:
         "Somente leitura. Lê uma interface de conexão (PON GPON) como a tela de edição: nome, tipo, equipamento, chassi/slot/pon e a VLAN " +
-        "(interface_x.vlan), pela rota interna GET /api/v1/rede/interface_conexao/{id} (não documentada; se ela não trouxer interface_x, " +
-        "usa a lista de GET rede/equipamento_conexao/{id}). completo=true devolve o JSON bruto. Exige uma única base em `servidor`.",
+        "(interface_x.vlan), pela rota interna da tela GET /api/v1/rede/equipamento_conexao/{id} → interfaces_conexao[] (não documentada; o equipamento " +
+        "é descoberto por rede/equipamento se id_equipamento não vier) e conta os serviços ligados (?with_clientes=true). completo=true devolve o JSON bruto. Exige uma única base em `servidor`.",
       inputSchema: {
         id_interface: idInterface,
+        id_equipamento: idEquipamento,
         completo: z.boolean().optional().describe("Devolve também o objeto bruto (o mesmo que seria enviado num PUT)."),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ id_interface, completo }) => {
+    async ({ id_interface, id_equipamento, completo }) => {
       try {
-        const r = await lerInterface(hs, id_interface);
+        const r = await lerInterface(hs, id_interface, undefined, id_equipamento);
         if (!r.interface) return responder(hs, { encontrada: false, ...r, aviso: AVISO_ROTA }, true);
+        const clientes = await contarClientes(hs, id_interface);
         return responder(hs, {
           interface: resumoInterface(r.interface),
+          servicos_na_interface: clientes ?? "não foi possível contar (GET rede/interface_conexao/{id}?with_clientes=true)",
           editavel_pela_ferramenta: String(r.interface.tipo ?? "").toLowerCase() === "gpon" && vlanDe(r.interface) !== null,
           origem: r.origem,
           ...(completo ? { bruto: r.interface } : {}),
@@ -320,20 +352,22 @@ function registerEscritaInterfaces(server: McpServer, hs: HubsoftClient) {
         "Exige uma única base. Fluxo: hubsoft_interface_ler → simular → OK explícito do usuário → simular=false.",
       inputSchema: {
         id_interface: z.number().int().positive().describe("id_interface_conexao."),
+        id_equipamento: z.number().int().positive().optional().describe("Opcional: id do equipamento (OLT); sem ele, é descoberto por rede/equipamento."),
         vlan_nova: vlanSchema.describe("VLAN nova (1 a 4094)."),
         vlan_esperada: vlanSchema.describe("VLAN que a interface deve ter agora; se for outra, nada é feito."),
         simular: z.boolean().optional().describe("true (padrão) = só simula. false = grava."),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
-    async ({ id_interface, vlan_nova, vlan_esperada, simular }) => {
+    async ({ id_interface, id_equipamento, vlan_nova, vlan_esperada, simular }) => {
       try {
         const gravar = simular === false;
-        const lido = await lerInterface(hs, id_interface);
+        const lido = await lerInterface(hs, id_interface, undefined, id_equipamento);
         if (!lido.interface) return responder(hs, { encontrada: false, ...lido, aviso: AVISO_ROTA }, true);
         const antes = lido.interface;
         const p = prepararVlan(antes, vlan_nova, vlan_esperada);
-        const base = { interface: resumoInterface(antes), origem_leitura: lido.origem };
+        const clientes = await contarClientes(hs, id_interface);
+        const base = { interface: resumoInterface(antes), servicos_na_interface: clientes, origem_leitura: lido.origem };
         if (p.acao !== "GRAVAR")
           return responder(hs, { modo: gravar ? "execucao" : "simulacao", nada_foi_enviado: true, resultado: p.acao === "PULAR" ? "PULADO" : "BLOQUEADO", motivo: p.motivo, mensagem: p.mensagem, ...base, avisos }, p.acao === "BLOQUEAR");
         const d = diff(antes, p.depois);
@@ -347,7 +381,7 @@ function registerEscritaInterfaces(server: McpServer, hs: HubsoftClient) {
             para_executar: "Mostre o diff ao usuário, obtenha o OK explícito e repita com simular=false.",
             avisos,
           });
-        const g = await gravarVlan(hs, id_interface, antes, p.depois, vlan_nova, { ferramenta: "hubsoft_interface_vlan" });
+        const g = await gravarVlan(hs, id_interface, antes, p.depois, vlan_nova, { ferramenta: "hubsoft_interface_vlan" }, id_equipamento);
         const divergente = g.sucesso && (g.divergencias?.length ?? 0) > 0;
         return responder(hs, {
           modo: "execucao",
@@ -467,7 +501,7 @@ function registerEscritaInterfaces(server: McpServer, hs: HubsoftClient) {
                 else {
                   if (gravadas > 0 && pausa > 0) await new Promise((r) => setTimeout(r, pausa));
                   gravadas++;
-                  const g = await gravarVlan(hs, id, atual, p.depois, vNova, { ferramenta: "hubsoft_interface_vlan_lote", lote: basename(caminho), linha: l.linha }, cache);
+                  const g = await gravarVlan(hs, id, atual, p.depois, vNova, { ferramenta: "hubsoft_interface_vlan_lote", lote: basename(caminho), linha: l.linha }, eqLido);
                   l.backup = g.backup;
                   l.http_status = g.http_status;
                   l.vlan_relida = g.vlan_relida ?? "";
