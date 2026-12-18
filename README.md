@@ -462,13 +462,13 @@ A API de integração (`rede/equipamento`) e o GraphQL só **leem** as interface
 
 - **Ferramentas:** `hubsoft_interface_ler` (só leitura), `hubsoft_interface_vlan` e `hubsoft_interface_vlan_lote` (escrita, `HUBSOFT_PERMITIR_ESCRITA`). Todas exigem `servidor` com **uma** base.
 - **Só a VLAN muda.** A ferramenta lê o objeto completo, troca apenas `interface_x.vlan` (mantendo o tipo: número ou texto) e devolve o resto como veio.
-- **Travas:** só interfaces `tipo=gpon`; VLAN de 1 a 4094; **pula** se a VLAN atual for diferente da esperada (`vlan_esperada` / coluna `vlan_atual`) ou já for a nova; no lote, também pula se `id_equipamento` não bater com o da interface.
+- **Travas:** só interfaces `tipo=gpon`; VLAN de 1 a 4094; **pula** se a VLAN atual for diferente da esperada (`vlan_esperada` / coluna `vlan_atual`) ou já for a nova. **Esperada vazia** (`vlan_esperada: null` ou coluna `vlan_atual` em branco) = a interface tem de estar **sem VLAN** para ser alterada; no lote, também pula se `id_equipamento` não bater com o da interface.
 - **Simulação por padrão** (`simular=true`): mostra o diff, nada é enviado. Com `simular=false`: backup `backup_interface_<base>_<id>_<data>.json` em `HUBSOFT_EXPORT_DIR` → PUT **uma vez** (sem repetir; num 429 devolve `retry_after`) → releitura e conferência (VLAN relida = pedida e nenhum outro campo do registro ou de `interface_x` mudou; `data_atualizacao`, `display` e objetos de outras tabelas são ignorados). Divergência vira erro, com o backup; nada é corrigido sozinho. Cada PUT vai para a auditoria JSONL.
 - **Não mexe na OLT:** a VLAN no Hubsoft precisa bater com a da OLT/roteamento.
 
 ### Lote (`hubsoft_interface_vlan_lote`)
 
-1. **Arquivo:** CSV `;`, UTF-8 (com ou sem BOM), dentro de `HUBSOFT_EXPORT_DIR` (caminhos fora dela são recusados). Colunas: `servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon` (obrigatórias: `servidor`, `id_interface`, `vlan_atual`, `vlan_nova`; `olt`, `interface` e `nome_pon` são informativas).
+1. **Arquivo:** CSV `;`, UTF-8 (com ou sem BOM), dentro de `HUBSOFT_EXPORT_DIR` (caminhos fora dela são recusados). Colunas: `servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon` (obrigatórias: `servidor`, `id_interface`, `vlan_atual`, `vlan_nova`; `olt`, `interface` e `nome_pon` são informativas). A coluna `vlan_atual` precisa existir, mas pode vir **em branco** na linha: significa "esperar a interface sem VLAN".
 2. **Parâmetros:** `servidor` (só as linhas dessa base), `arquivo_csv`, `simular` (padrão `true`), `limite` (padrão 50, máx. 300), `a_partir_de` (linha do arquivo, 2 = primeira de dados), `pausa_ms` (padrão 300).
 3. **Motivos de linha pulada:** `OUTRA_BASE`, `DADOS_INVALIDOS`, `DUPLICADO_NO_ARQUIVO`, `VLAN_ATUAL_DIFERENTE`, `JA_NA_VLAN_NOVA`, `EQUIPAMENTO_DIFERENTE`, `NAO_GPON`, `SEM_INTERFACE_X`, `INTERFACE_NAO_ENCONTRADA`, `ACIMA_DO_LIMITE`, `TEMPO_ESGOTADO`, `LOTE_INTERROMPIDO`.
 4. **Para após 3 erros seguidos** (falha de leitura, recusa do Hubsoft ou divergência na releitura) e, para caber nos ~80 s do Cowork, entre linhas ao passar de `HUBSOFT_LOTE_TEMPO_MAX_S` (55 s); o resumo traz `retomar_a_partir_de`.
@@ -477,6 +477,7 @@ A API de integração (`rede/equipamento`) e o GraphQL só **leem** as interface
 ```
 servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon
 base_pf;7;1234;OLT-CENTRO;GPON - 1/1/1;100;1101;PON CENTRO 01
+base_pf;7;1235;OLT-CENTRO;GPON - 1/1/2;;1102;PON CENTRO 02
 ```
 
 ## Configuração

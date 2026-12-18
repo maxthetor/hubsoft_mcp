@@ -109,10 +109,10 @@ Em massa: `plano_composicao_editar_lote` (itens ou `usar_auditoria`), sempre sim
 `interface_ler` (só leitura), `interface_vlan` e `interface_vlan_lote` (escrita) usam a rota interna `rede/interface_conexao/{id}` (não documentada) e exigem `servidor` com uma base. A API de integração e o GraphQL só leem interfaces.
 
 1. `interface_ler` (com `id_equipamento`, se souber) e mostre nome, equipamento, chassi/slot/PON, a VLAN atual e `servicos_na_interface`.
-2. `interface_vlan` com `vlan_nova` e `vlan_esperada` (a VLAN atual que o usuário espera) e `simular=true` (padrão); mostre o diff (só `interface_x.vlan` muda).
+2. `interface_vlan` com `vlan_nova` e `vlan_esperada` (a VLAN atual que o usuário espera; `null` se a interface deve estar sem VLAN) e `simular=true` (padrão); mostre o diff (só `interface_x.vlan` muda).
 3. Só com OK explícito, `simular=false`. Se vier `PULADO` (VLAN atual diferente ou já na nova), mostre o motivo; não troque `vlan_esperada` por conta própria. Se vier `DIVERGENTE`, mostre as divergências e o backup; não corrija sozinho.
 
-Em massa: o usuário coloca o CSV (`servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon`) em `HUBSOFT_EXPORT_DIR`. Rode `interface_vlan_lote` com `simular=true`, mostre a contagem por motivo e só depois `simular=false`. O lote para após 3 erros seguidos; se vier `retomar_a_partir_de`, mostre o motivo e repita com `a_partir_de`. Lembre que a VLAN no Hubsoft não reconfigura a OLT. Não abra os CSV de resultado na conversa; informe o caminho.
+Em massa: o usuário coloca o CSV (`servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon`; `vlan_atual` em branco = esperar sem VLAN) em `HUBSOFT_EXPORT_DIR`. Rode `interface_vlan_lote` com `simular=true`, mostre a contagem por motivo e só depois `simular=false`. O lote para após 3 erros seguidos; se vier `retomar_a_partir_de`, mostre o motivo e repita com `a_partir_de`. Lembre que a VLAN no Hubsoft não reconfigura a OLT. Não abra os CSV de resultado na conversa; informe o caminho.
 
 ## Privacidade (LGPD)
 

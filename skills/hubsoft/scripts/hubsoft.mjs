@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// hubsoft-mcp 0.18.1 — https://github.com/maxthetor/hubsoft_mcp (MIT)
+// hubsoft-mcp 0.18.2 — https://github.com/maxthetor/hubsoft_mcp (MIT)
 // Arquivo gerado por scripts/bundle.mjs a partir de src/. Não edite.
 import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
 var __defProp = Object.defineProperty;
@@ -21451,12 +21451,12 @@ var confirmar = external_exports.boolean().optional().describe("false (padr\xE3o
 var mostrarSenhas = external_exports.boolean().optional().describe("Mostra senhas de Wi-Fi (padr\xE3o: mascaradas).");
 var phySchema = external_exports.string().trim().min(5, "phy_addr: m\xEDnimo 5 caracteres").regex(/^\S+$/, "phy_addr: sem espa\xE7os");
 var ESCRITA = { readOnlyHint: false, openWorldHint: true };
-function parametrosVisiveis(params, mostrar) {
+function parametrosVisiveis(params, mostrar2) {
   return (params ?? []).map((x) => ({
     descricao: x.descricao,
     prefixo: x.prefixo,
     parametro: x.parametro,
-    valor: !mostrar && /password/i.test(String(x.prefixo ?? "")) ? mascara(x.valor) : x.valor
+    valor: !mostrar2 && /password/i.test(String(x.prefixo ?? "")) ? mascara(x.valor) : x.valor
   }));
 }
 async function iniciarGerenciamento(hs, q) {
@@ -24777,19 +24777,25 @@ function resumoInterface(i) {
     roteamento: i?.interface_conexao_roteamento?.nome ?? null
   };
 }
+function vlanVazia(i) {
+  const v = i?.interface_x?.vlan;
+  return v === null || v === void 0 || typeof v === "string" && v.trim() === "";
+}
+var mostrar = (v) => v === null ? "vazia" : String(v);
 function prepararVlan(atual, vlanNova, vlanEsperada) {
   const vlan_lida = vlanDe(atual);
   const tipo = String(atual?.tipo ?? "").toLowerCase();
   if (tipo !== "gpon") return { acao: "BLOQUEAR", motivo: "NAO_GPON", mensagem: `A interface \xE9 do tipo "${atual?.tipo ?? "?"}"; esta ferramenta s\xF3 altera interfaces GPON.`, vlan_lida };
   if (!atual?.interface_x || typeof atual.interface_x !== "object")
     return { acao: "BLOQUEAR", motivo: "SEM_INTERFACE_X", mensagem: "A leitura n\xE3o trouxe interface_x (onde a tela guarda a VLAN); nada foi alterado.", vlan_lida };
-  if (vlan_lida === null) return { acao: "BLOQUEAR", motivo: "VLAN_ILEGIVEL", mensagem: `interface_x.vlan = ${JSON.stringify(atual.interface_x.vlan)} n\xE3o \xE9 uma VLAN.`, vlan_lida };
+  const vazia = vlanVazia(atual);
+  if (vlan_lida === null && !vazia) return { acao: "BLOQUEAR", motivo: "VLAN_ILEGIVEL", mensagem: `interface_x.vlan = ${JSON.stringify(atual.interface_x.vlan)} n\xE3o \xE9 uma VLAN.`, vlan_lida };
   if (vlan_lida === vlanNova) return { acao: "PULAR", motivo: "JA_NA_VLAN_NOVA", mensagem: `A VLAN j\xE1 \xE9 ${vlanNova}.`, vlan_lida };
   if (vlan_lida !== vlanEsperada)
-    return { acao: "PULAR", motivo: "VLAN_ATUAL_DIFERENTE", mensagem: `VLAN atual ${vlan_lida} \u2260 esperada ${vlanEsperada}: algu\xE9m mudou ou a planilha est\xE1 desatualizada.`, vlan_lida };
+    return { acao: "PULAR", motivo: "VLAN_ATUAL_DIFERENTE", mensagem: `VLAN atual ${mostrar(vlan_lida)} \u2260 esperada ${mostrar(vlanEsperada)}: algu\xE9m mudou ou a planilha est\xE1 desatualizada.`, vlan_lida };
   const depois = structuredClone(atual);
   depois.interface_x.vlan = typeof atual.interface_x.vlan === "string" ? String(vlanNova) : vlanNova;
-  return { acao: "GRAVAR", motivo: "VLAN_ALTERADA", mensagem: `interface_x.vlan: ${vlan_lida} \u2192 ${vlanNova}`, vlan_lida, depois };
+  return { acao: "GRAVAR", motivo: "VLAN_ALTERADA", mensagem: `interface_x.vlan: ${mostrar(vlan_lida)} \u2192 ${vlanNova}`, vlan_lida, depois };
 }
 function corpoPut(o) {
   if (Array.isArray(o)) return o.map(corpoPut);
@@ -24924,12 +24930,12 @@ function registerEscritaInterfaces(server, hs) {
     "hubsoft_interface_vlan",
     {
       title: "Alterar VLAN de uma interface GPON",
-      description: "ESCRITA. Troca a VLAN (interface_x.vlan) de UMA interface GPON, pela rota interna da tela: l\xEA o objeto completo, muda S\xD3 a VLAN e devolve o resto como veio (PUT /api/v1/rede/interface_conexao/{id}, corpo = objeto puro, como a tela). Pula se a VLAN atual for diferente de vlan_esperada ou j\xE1 for vlan_nova. simular=true (padr\xE3o): mostra o diff, nada \xE9 enviado. simular=false: backup JSON em HUBSOFT_EXPORT_DIR, PUT uma vez (sem repetir), releitura e confer\xEAncia de que s\xF3 a VLAN mudou. N\xE3o reconfigura a OLT. Exige uma \xFAnica base. Fluxo: hubsoft_interface_ler \u2192 simular \u2192 OK expl\xEDcito do usu\xE1rio \u2192 simular=false.",
+      description: "ESCRITA. Troca a VLAN (interface_x.vlan) de UMA interface GPON, pela rota interna da tela: l\xEA o objeto completo, muda S\xD3 a VLAN e devolve o resto como veio (PUT /api/v1/rede/interface_conexao/{id}, corpo = objeto puro, como a tela). Pula se a VLAN atual for diferente de vlan_esperada (null = esperar vazia) ou j\xE1 for vlan_nova. simular=true (padr\xE3o): mostra o diff, nada \xE9 enviado. simular=false: backup JSON em HUBSOFT_EXPORT_DIR, PUT uma vez (sem repetir), releitura e confer\xEAncia de que s\xF3 a VLAN mudou. N\xE3o reconfigura a OLT. Exige uma \xFAnica base. Fluxo: hubsoft_interface_ler \u2192 simular \u2192 OK expl\xEDcito do usu\xE1rio \u2192 simular=false.",
       inputSchema: {
         id_interface: external_exports.number().int().positive().describe("id_interface_conexao."),
         id_equipamento: external_exports.number().int().positive().optional().describe("Opcional: id do equipamento (OLT); sem ele, \xE9 descoberto por rede/equipamento."),
         vlan_nova: vlanSchema.describe("VLAN nova (1 a 4094)."),
-        vlan_esperada: vlanSchema.describe("VLAN que a interface deve ter agora; se for outra, nada \xE9 feito."),
+        vlan_esperada: external_exports.union([vlanSchema, external_exports.null()]).describe("VLAN que a interface deve ter agora; se for outra, nada \xE9 feito. null = esperar a interface SEM VLAN (vazia)."),
         simular: external_exports.boolean().optional().describe("true (padr\xE3o) = s\xF3 simula. false = grava.")
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
@@ -24970,7 +24976,9 @@ function registerEscritaInterfaces(server, hs) {
           backup: g.backup,
           ...divergente ? { erro: "Grava\xE7\xE3o divergente: a interface relida n\xE3o bate com o pedido. Nada foi corrigido automaticamente.", divergencias: g.divergencias } : {},
           ...g.sucesso ? {} : { observacao_erro: "O Hubsoft recusou a grava\xE7\xE3o; nada foi repetido. O backup do estado anterior foi salvo mesmo assim." },
-          ...divergente ? { reverter: `Volte com hubsoft_interface_vlan (vlan_nova=${p.vlan_lida}, vlan_esperada=${g.vlan_relida ?? vlan_nova}) e confira o backup.` } : {},
+          ...divergente ? {
+            reverter: p.vlan_lida === null ? "A VLAN estava vazia antes; esta ferramenta n\xE3o grava VLAN vazia. Confira o backup e ajuste pela tela do Hubsoft." : `Volte com hubsoft_interface_vlan (vlan_nova=${p.vlan_lida}, vlan_esperada=${g.vlan_relida ?? vlan_nova}) e confira o backup.`
+          } : {},
           avisos
         }, !g.sucesso || divergente);
       } catch (e) {
@@ -24982,7 +24990,7 @@ function registerEscritaInterfaces(server, hs) {
     "hubsoft_interface_vlan_lote",
     {
       title: "Alterar VLAN de interfaces GPON em lote (CSV)",
-      description: "ESCRITA EM MASSA. Troca a VLAN de v\xE1rias interfaces GPON a partir de um CSV (';', UTF-8, com ou sem BOM) da pasta HUBSOFT_EXPORT_DIR (caminhos fora dela s\xE3o recusados). Colunas: servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon (obrigat\xF3rias: servidor, id_interface, vlan_atual, vlan_nova). Processa s\xF3 as linhas da base em `servidor`, uma por vez: l\xEA o objeto completo, pula se a VLAN atual \u2260 vlan_atual ou j\xE1 = vlan_nova (ou se id_equipamento n\xE3o bater), e, com simular=false, faz backup JSON, PUT uma vez (s\xF3 a VLAN muda), releitura e confer\xEAncia. simular=true (padr\xE3o) s\xF3 classifica. Para ap\xF3s 3 erros seguidos; at\xE9 `limite` linhas (padr\xE3o 50) e ~55 s por chamada, com retomar_a_partir_de. Grava <arquivo>_resultado_<data>.csv (ou _simulacao_) ao lado do arquivo e devolve o resumo.",
+      description: "ESCRITA EM MASSA. Troca a VLAN de v\xE1rias interfaces GPON a partir de um CSV (';', UTF-8, com ou sem BOM) da pasta HUBSOFT_EXPORT_DIR (caminhos fora dela s\xE3o recusados). Colunas: servidor;id_equipamento;id_interface;olt;interface;vlan_atual;vlan_nova;nome_pon (obrigat\xF3rias: servidor, id_interface, vlan_atual, vlan_nova; vlan_atual vazia = esperar a interface sem VLAN). Processa s\xF3 as linhas da base em `servidor`, uma por vez: l\xEA o objeto completo, pula se a VLAN atual \u2260 vlan_atual ou j\xE1 = vlan_nova (ou se id_equipamento n\xE3o bater), e, com simular=false, faz backup JSON, PUT uma vez (s\xF3 a VLAN muda), releitura e confer\xEAncia. simular=true (padr\xE3o) s\xF3 classifica. Para ap\xF3s 3 erros seguidos; at\xE9 `limite` linhas (padr\xE3o 50) e ~55 s por chamada, com retomar_a_partir_de. Grava <arquivo>_resultado_<data>.csv (ou _simulacao_) ao lado do arquivo e devolve o resumo.",
       inputSchema: {
         arquivo_csv: external_exports.string().min(1).describe("Nome do CSV dentro de HUBSOFT_EXPORT_DIR (pode ter subpasta)."),
         simular: external_exports.boolean().optional().describe("true (padr\xE3o) = s\xF3 classifica, nada \xE9 enviado. false = grava."),
@@ -25030,12 +25038,13 @@ function registerEscritaInterfaces(server, hs) {
             continue;
           }
           const id = inteiro(l.id_interface);
-          const vAtual = inteiro(l.vlan_atual);
+          const vAtualVazia = String(l.vlan_atual ?? "").trim() === "";
+          const vAtual = vAtualVazia ? null : inteiro(l.vlan_atual);
           const vNova = inteiro(l.vlan_nova);
           const eqCsv = l.id_equipamento ? inteiro(l.id_equipamento) : null;
           const vlanOk = (v) => Number.isInteger(v) && v >= VLAN_MIN && v <= VLAN_MAX;
-          if (!(id > 0) || !vlanOk(vAtual) || !vlanOk(vNova) || eqCsv !== null && !(eqCsv > 0)) {
-            definir("PULADO", "DADOS_INVALIDOS", `id_interface/id_equipamento precisam ser inteiros positivos e as VLANs de ${VLAN_MIN} a ${VLAN_MAX}.`);
+          if (!(id > 0) || vAtual !== null && !vlanOk(vAtual) || !vlanOk(vNova) || eqCsv !== null && !(eqCsv > 0)) {
+            definir("PULADO", "DADOS_INVALIDOS", `id_interface/id_equipamento precisam ser inteiros positivos, vlan_nova de ${VLAN_MIN} a ${VLAN_MAX} e vlan_atual de ${VLAN_MIN} a ${VLAN_MAX} ou vazia.`);
             continue;
           }
           if (vistos.has(String(id))) {
@@ -25157,7 +25166,7 @@ function collectTools(hs) {
 }
 
 // src/version.ts
-var VERSION = "0.18.1";
+var VERSION = "0.18.2";
 
 // src/multi.ts
 function diagnosticoVariaveis() {

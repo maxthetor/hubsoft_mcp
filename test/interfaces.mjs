@@ -27,6 +27,8 @@ function reset() {
     [14, gpon(14, 400)],
     [15, gpon(15, 500)],
     [16, gpon(16, 600)],
+    [17, gpon(17, null)], // sem VLAN
+    [18, gpon(18, "")], // sem VLAN, texto vazio
     [20, { ...gpon(20, 0), tipo: "vlan", interface_x: { tag: 20 } }],
   ]);
   reqs = [];
@@ -193,6 +195,23 @@ assert.ok(r.err && r.json.resultado === "ERRO" && r.json.http_status === 422, r.
 assert.equal(puts().length, n0 + 1, "PUT não é repetido");
 flags.putErro.clear();
 
+// vlan_esperada null = esperar vazia
+r = await call(c, "hubsoft_interface_vlan", { servidor: "base_pf", id_interface: 17, vlan_nova: 700, vlan_esperada: null });
+assert.ok(!r.err, r.text);
+assert.deepEqual(r.json.diff, [{ campo: "interface_x.vlan", antes: null, depois: 700 }]);
+r = await call(c, "hubsoft_interface_vlan", { servidor: "base_pf", id_interface: 11, vlan_nova: 700, vlan_esperada: null, simular: false });
+assert.equal(r.json.motivo, "VLAN_ATUAL_DIFERENTE"); assert.match(r.json.mensagem, /esperada vazia/);
+r = await call(c, "hubsoft_interface_vlan", { servidor: "base_pf", id_interface: 17, vlan_nova: 700, vlan_esperada: 5, simular: false });
+assert.equal(r.json.motivo, "VLAN_ATUAL_DIFERENTE"); assert.match(r.json.mensagem, /atual vazia/);
+r = await call(c, "hubsoft_interface_vlan", { servidor: "base_pf", id_interface: 17, vlan_nova: 700, vlan_esperada: null, simular: false });
+assert.ok(!r.err && r.json.resultado === "OK" && r.json.vlan_antes === null && r.json.vlan_relida === 700, r.text);
+assert.equal(puts().at(-1).body.interface_x.vlan, 700);
+r = await call(c, "hubsoft_interface_vlan", { servidor: "base_pf", id_interface: 18, vlan_nova: 800, vlan_esperada: null, simular: false });
+assert.ok(!r.err && r.json.resultado === "OK", r.text);
+assert.equal(puts().at(-1).body.interface_x.vlan, "800", "texto vazio vira texto");
+r = await call(c, "hubsoft_interface_vlan", { servidor: "base_pf", id_interface: 17, vlan_nova: 700 });
+assert.ok(r.err, "vlan_esperada continua obrigatória (null explícito para vazia)");
+
 // auditoria sem segredos
 const aud = readFileSync(audit, "utf8");
 assert.ok(aud.includes("hubsoft_interface_vlan") && !aud.includes("s3gr3d0") && !aud.includes("p4ss") && !aud.includes("Bearer tok"));
@@ -245,6 +264,24 @@ assert.ok(readdirSync(exportDir).filter((f) => f.startsWith("backup_interface_ba
 r = await call(c, "hubsoft_interface_vlan_lote", { servidor: "base_pf", arquivo_csv: "vlans.csv", simular: false, pausa_ms: 0 });
 assert.equal(r.json.contagem.OK ?? 0, 0);
 assert.equal(puts().length, 2);
+
+// vlan_atual vazia no CSV = esperar a interface sem VLAN
+writeFileSync(join(exportDir, "vazias.csv"), csv([
+  "base_pf;7;17;OLT-CENTRO;GPON 1/1/17;;710;PON G", // 2: vazia e esperada vazia → grava
+  "base_pf;7;13;OLT-CENTRO;GPON 1/1/13;;310;PON C", // 3: tem 300, esperada vazia → pula
+  "base_pf;7;14;OLT-CENTRO;GPON 1/1/14;abc;410;PON D", // 4: inválida
+]));
+r = await call(c, "hubsoft_interface_vlan_lote", { servidor: "base_pf", arquivo_csv: "vazias.csv" });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.contagem.EXECUTARIA, 1);
+assert.equal(r.json.por_motivo.VLAN_ATUAL_DIFERENTE, 1);
+assert.equal(r.json.por_motivo.DADOS_INVALIDOS, 1);
+const nPut = puts().length;
+r = await call(c, "hubsoft_interface_vlan_lote", { servidor: "base_pf", arquivo_csv: "vazias.csv", simular: false, pausa_ms: 0 });
+assert.ok(!r.err, r.text);
+assert.equal(r.json.contagem.OK, 1);
+assert.equal(puts().length, nPut + 1);
+assert.equal(st.get(17).interface_x.vlan, 710);
 
 // 3 erros seguidos param o lote
 reset();
